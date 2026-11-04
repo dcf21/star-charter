@@ -1,0 +1,59 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+# do_animation_sidereal_year_midday_meridian_utc.py
+
+"""
+Render an animation of the position of the Sun on the prime meridian at midday - frames separated by exactly
+one sidereal year.
+
+This means that the stars appear in almost exactly the same longitudes at the same time of day, although the precession
+of the equinoxes still causes their declinations to slowly change.
+"""
+
+from typing import List
+
+from dcf_ast import julian_day
+from do_animation_ra_dec_grid_j2000 import AnimationBuilderJ2000
+
+
+class AnimationBuilderMiddayMeridian(AnimationBuilderJ2000):
+    def __init__(self):
+        """
+        Configure animation settings.
+        """
+        super().__init__()
+
+        self.chart_settings = {
+            **self.chart_settings,
+            "az_central": 180,  # Face south
+            "show_solar_system": 1,
+            "solar_system_ids": "sun",
+            "solar_system_labels": "Sun",
+            "solar_system_col": "1,0,1",
+            "time_standard": "utc"
+        }
+        self.epoch_start: float = julian_day(-3000, 12, 21, 12, 0, 0)
+        self.epoch_step: float = 100 * self.sidereal_year
+
+        # Chart title
+        self.title = "The prime meridian at 12:00 UTC at the same time of sidereal year"
+
+        # Target directory
+        self.output_dir: str = "output/animation_sidereal_year_midday_meridian_utc"
+
+    def create_animation(self) -> None:
+        """
+        Render a sequence of animation frames.
+        """
+        jd_list: List[float] = self.jd_raster()
+        self.renderer.render_animation({
+            'julian_date': jd_list,
+            'ra_dec_epoch': jd_list,
+            'title': [self.title_with_date(jd=x) for x in jd_list]
+        })
+
+
+if __name__ == "__main__":
+    a: AnimationBuilderMiddayMeridian = AnimationBuilderMiddayMeridian()
+    a.create_renderer()
+    a.create_animation()

@@ -35,33 +35,54 @@
 #include "vectorGraphics/label_arranger.h"
 
 //! dso_labelling_priority - Work out the priority level for labelling this DSO
-//! @param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! @param name - The English name of the DSO
-//! @param mag - The reference magnitude of the DSO
-//! @param label_counter - Counter of how many DSOs we have already displayed
+//! @param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! @param [in] name - The English name of the DSO
+//! @param [in] mag - The reference magnitude of the DSO
+//! @param [in] label_counter - Counter of how many DSOs we have already displayed
+//! @param [out] must_label - Boolean indicating whether this label must be displayed
+//! @param [out] must_highlight - Boolean indicating whether this object must be highlighted
 //! @return - Priority level, or NaN if this label should not be shown
 
-double dso_labelling_priority(const chart_config *s, const char *name, double mag, int label_counter) {
-    // Check if this label is specifically not to be displayed
-    if (s->must_not_label_objects_length > 0) {
-        for (int i = 0; i < s->must_not_label_objects_length; i++) {
-            if (strcmp_ascii(name, s->must_not_label_objects[i]) == 0) return GSL_NAN;
-        }
+static double dso_labelling_priority(const chart_config *s, const char *name, const double mag, const int label_counter,
+                                     int *must_label, int *must_highlight) {
+    *must_label = 0;
+    *must_highlight = 0;
+
+    // Prioritise labels by magnitude
+    const double priority = mag;
+
+    // Check if this object is in the lists of objects which must be highlighted, or must or must not be labelled
+    int custom_label, highlight;
+    config_check_custom_labels(s, name, &custom_label, &highlight);
+
+    // User added object to must_not_label list
+    if (custom_label < 0) {
+        *must_label = 0;
+        *must_highlight = highlight;
+        return GSL_NAN;
     }
 
-    // Check if this label must be displayed
-    if (s->must_label_objects_length > 0) {
-        for (int i = 0; i < s->must_label_objects_length; i++) {
-            if (strcmp_ascii(name, s->must_label_objects[i]) == 0) return -2;
-        }
+    // User added object to highlight_objects list
+    if (highlight) {
+        *must_label = 1;
+        *must_highlight = 1;
+        return priority;
+    }
+
+    // User added object to must_label_objects list
+    if (custom_label > 0) {
+        *must_label = 1;
+        return priority;
     }
 
     // Must label all DSOs
-    if (s->must_label_all_dsos) return -2;
+    if (s->must_label_all_dsos) {
+        *must_label = 1;
+        return priority;
+    }
 
-    // Prioritise labels by magnitude
+    // Show labels for objects brighter than the magnitude limit
     if ((mag < s->dso_label_mag_min) && (label_counter < s->maximum_dso_label_count)) {
-        const double priority = mag;
         return priority;
     }
     return GSL_NAN;
@@ -69,13 +90,14 @@ double dso_labelling_priority(const chart_config *s, const char *name, double ma
 
 // -------------- Renderers for the <coloured> style scheme --------------
 
-//! draw_open_cluster_coloured - Draw an open cluster in whichever is the 'coloured' DSO representation style.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param x_canvas - The X position of the DSO, in Cairo coordinates
-//! \param y_canvas - The Y position of the DSO, in Cairo coordinates
-//! \param radius - The radius of the DSO, in Cairo coordinates
+//! draw_open_cluster_coloured - Draw an open cluster the 'coloured' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius - The radius of the DSO, in Cairo coordinates
 
-void draw_open_cluster_coloured(chart_config *s, const double x_canvas, const double y_canvas, const double radius) {
+void draw_open_cluster_coloured(const chart_config *s, const double x_canvas, const double y_canvas,
+                                const double radius) {
     cairo_set_line_width(s->cairo_draw, 1.0 * s->line_width_base);
     cairo_new_path(s->cairo_draw);
     cairo_arc(s->cairo_draw, x_canvas, y_canvas, radius, 0, 2 * M_PI);
@@ -89,7 +111,13 @@ void draw_open_cluster_coloured(chart_config *s, const double x_canvas, const do
     cairo_stroke(s->cairo_draw);
 }
 
-void draw_globular_cluster_coloured(chart_config *s, const double x_canvas, const double y_canvas,
+//! draw_globular_cluster_coloured - Draw a globular cluster in the 'coloured' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius - The radius of the DSO, in Cairo coordinates
+
+void draw_globular_cluster_coloured(const chart_config *s, const double x_canvas, const double y_canvas,
                                     const double radius) {
     cairo_set_line_width(s->cairo_draw, 1.0 * s->line_width_base);
     cairo_new_path(s->cairo_draw);
@@ -111,7 +139,13 @@ void draw_globular_cluster_coloured(chart_config *s, const double x_canvas, cons
     cairo_stroke(s->cairo_draw);
 }
 
-void draw_planetary_nebula_coloured(chart_config *s, const double x_canvas, const double y_canvas,
+//! draw_planetary_nebula_coloured - Draw a planetary nebula in the 'coloured' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] point_size - The size of the symbol used to represent the DSO, in Cairo coordinates
+
+void draw_planetary_nebula_coloured(const chart_config *s, const double x_canvas, const double y_canvas,
                                     const double point_size) {
     const double r0 = point_size * 0.75;
     const double r1 = point_size * 1.5;
@@ -138,7 +172,19 @@ void draw_planetary_nebula_coloured(chart_config *s, const double x_canvas, cons
     }
 }
 
-void draw_ellipsoid_coloured(chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
+//! draw_ellipsoid_coloured - Draw a filled, outlined ellipse in the 'coloured' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+//! \param [in] opacity - The opacity of the ellipse's fill colour, in the range 0-1
+//! \param [in] colour_r - The red component of the ellipse's fill colour, in the range 0-1
+//! \param [in] colour_g - The green component of the ellipse's fill colour, in the range 0-1
+//! \param [in] colour_b - The blue component of the ellipse's fill colour, in the range 0-1
+
+void draw_ellipsoid_coloured(const chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
                              const double radius_major, const double radius_minor, const double opacity,
                              const double colour_r, const double colour_g, const double colour_b) {
     cairo_new_path(s->cairo_draw);
@@ -157,7 +203,15 @@ void draw_ellipsoid_coloured(chart_config *s, const double axis_pa, const double
     cairo_stroke(s->cairo_draw);
 }
 
-void draw_galaxy_coloured(chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
+//! draw_galaxy_coloured - Draw a galaxy in the 'coloured' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+
+void draw_galaxy_coloured(const chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
                           const double radius_major, const double radius_minor) {
     draw_ellipsoid_coloured(
         s, axis_pa, x_canvas, y_canvas, radius_major, radius_minor,
@@ -165,8 +219,16 @@ void draw_galaxy_coloured(chart_config *s, const double axis_pa, const double x_
         s->dso_galaxy_col.red, s->dso_galaxy_col.grn, s->dso_galaxy_col.blu);
 }
 
-void draw_dark_nebula_coloured(chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
-                               const double radius_major, const double radius_minor) {
+//! draw_dark_nebula_coloured - Draw a dark nebula in the 'coloured' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+
+void draw_dark_nebula_coloured(const chart_config *s, const double axis_pa, const double x_canvas,
+                               const double y_canvas, const double radius_major, const double radius_minor) {
     draw_ellipsoid_coloured(
         s, axis_pa, x_canvas, y_canvas, radius_major, radius_minor,
         0.75,
@@ -175,8 +237,19 @@ void draw_dark_nebula_coloured(chart_config *s, const double axis_pa, const doub
         gsl_max(s->galaxy_col0.blu, s->twilight_zenith_col.blu));
 }
 
-void draw_galaxy_cluster_coloured(chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
-                                  const double radius_major, const double radius_minor, const int size_unset) {
+//! draw_galaxy_cluster_coloured - Draw a galaxy cluster in the 'coloured' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+//! \param [in] size_unset - Boolean flag indicating that the size of the cluster is unknown, in which case a
+//! cross-hair is drawn
+
+void draw_galaxy_cluster_coloured(const chart_config *s, const double axis_pa, const double x_canvas,
+                                  const double y_canvas, const double radius_major, const double radius_minor,
+                                  const int size_unset) {
     // Set dashed line style
     const double dash_style[1] = {0.5 * s->mm};
     cairo_set_dash(s->cairo_draw, dash_style, 1, 0);
@@ -208,7 +281,13 @@ void draw_galaxy_cluster_coloured(chart_config *s, const double axis_pa, const d
     cairo_set_dash(s->cairo_draw, NULL, 0, 0);
 }
 
-void draw_generic_nebula_coloured(chart_config *s, const double x_canvas, const double y_canvas,
+//! draw_generic_nebula_coloured - Draw a generic nebula in the 'coloured' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] point_size - The size of the symbol used to represent the DSO, in Cairo coordinates
+
+void draw_generic_nebula_coloured(const chart_config *s, const double x_canvas, const double y_canvas,
                                   const double point_size) {
     cairo_set_line_width(s->cairo_draw, 0.5 * s->line_width_base);
     cairo_new_path(s->cairo_draw);
@@ -229,13 +308,18 @@ void draw_generic_nebula_coloured(chart_config *s, const double x_canvas, const 
 
 // -------------- Renderers for the <fuzzy> style scheme --------------
 
-//! draw_open_cluster_fuzzy - Draw an open cluster in whichever is the 'fuzzy' DSO representation style.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param x_canvas - The X position of the DSO, in Cairo coordinates
-//! \param y_canvas - The Y position of the DSO, in Cairo coordinates
-//! \param radius - The radius of the DSO, in Cairo coordinates
+//! draw_generic_object_fuzzy - Fill a unit circle with a radial gradient, used to draw DSOs in the 'fuzzy' style.
+//! The caller must call cairo_save() and transform the Cairo context so that the unit circle maps onto the DSO;
+//! this function calls the matching cairo_restore().
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] stop_count - The number of colour stops in the radial gradient
+//! \param [in] offsets - Array of the radial offsets of each colour stop, in the range 0 (centre) to 1 (edge)
+//! \param [in] alphas - Array of the opacity of each colour stop, in the range 0-1
+//! \param [in] red - The red component of the gradient's colour, in the range 0-1
+//! \param [in] grn - The green component of the gradient's colour, in the range 0-1
+//! \param [in] blu - The blue component of the gradient's colour, in the range 0-1
 
-void draw_generic_object_fuzzy(chart_config *s, const int stop_count, const double *offsets, const double *alphas,
+void draw_generic_object_fuzzy(const chart_config *s, const int stop_count, const double *offsets, const double *alphas,
                                const double red, const double grn, const double blu) {
     cairo_pattern_t *p = cairo_pattern_create_radial(0, 0, 0, 0, 0, 1);
 
@@ -251,7 +335,13 @@ void draw_generic_object_fuzzy(chart_config *s, const int stop_count, const doub
     cairo_pattern_destroy(p);
 }
 
-void draw_open_cluster_fuzzy(chart_config *s, const double x_canvas, const double y_canvas, const double radius) {
+//! draw_open_cluster_fuzzy - Draw an open cluster in the 'fuzzy' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius - The radius of the DSO, in Cairo coordinates
+
+void draw_open_cluster_fuzzy(const chart_config *s, const double x_canvas, const double y_canvas, const double radius) {
     const double r_feather_end = 1.35;
 
     cairo_new_path(s->cairo_draw);
@@ -266,11 +356,24 @@ void draw_open_cluster_fuzzy(chart_config *s, const double x_canvas, const doubl
                               s->dso_cluster_col.red, s->dso_cluster_col.grn, s->dso_cluster_col.blu);
 }
 
-void draw_globular_cluster_fuzzy(chart_config *s, const double x_canvas, const double y_canvas, const double radius) {
+//! draw_globular_cluster_fuzzy - Draw a globular cluster in the 'fuzzy' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius - The radius of the DSO, in Cairo coordinates
+
+void draw_globular_cluster_fuzzy(const chart_config *s, const double x_canvas, const double y_canvas,
+                                 const double radius) {
     draw_open_cluster_fuzzy(s, x_canvas, y_canvas, radius);
 }
 
-void draw_planetary_nebula_fuzzy(chart_config *s, const double x_canvas, const double y_canvas,
+//! draw_planetary_nebula_fuzzy - Draw a planetary nebula in the 'fuzzy' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] point_size - The size of the symbol used to represent the DSO, in Cairo coordinates
+
+void draw_planetary_nebula_fuzzy(const chart_config *s, const double x_canvas, const double y_canvas,
                                  const double point_size) {
     const double r0 = point_size * 0.75;
     const double r1 = point_size * 1.5;
@@ -293,7 +396,19 @@ void draw_planetary_nebula_fuzzy(chart_config *s, const double x_canvas, const d
     }
 }
 
-void draw_ellipsoid_fuzzy(chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
+//! draw_ellipsoid_fuzzy - Draw an ellipse with feathered edges in the 'fuzzy' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+//! \param [in] opacity - The opacity of the ellipse's fill colour, in the range 0-1
+//! \param [in] colour_r - The red component of the ellipse's fill colour, in the range 0-1
+//! \param [in] colour_g - The green component of the ellipse's fill colour, in the range 0-1
+//! \param [in] colour_b - The blue component of the ellipse's fill colour, in the range 0-1
+
+void draw_ellipsoid_fuzzy(const chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
                           const double radius_major, const double radius_minor, const double opacity,
                           const double colour_r, const double colour_g, const double colour_b) {
     const double r_feather_end = 1.1;
@@ -315,7 +430,15 @@ void draw_ellipsoid_fuzzy(chart_config *s, const double axis_pa, const double x_
                               colour_r, colour_g, colour_b);
 }
 
-void draw_galaxy_fuzzy(chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
+//! draw_galaxy_fuzzy - Draw a galaxy in the 'fuzzy' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+
+void draw_galaxy_fuzzy(const chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
                        const double radius_major, const double radius_minor) {
     draw_ellipsoid_fuzzy(
         s, axis_pa, x_canvas, y_canvas, radius_major, radius_minor,
@@ -323,7 +446,15 @@ void draw_galaxy_fuzzy(chart_config *s, const double axis_pa, const double x_can
         s->dso_galaxy_col.red, s->dso_galaxy_col.grn, s->dso_galaxy_col.blu);
 }
 
-void draw_dark_nebula_fuzzy(chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
+//! draw_dark_nebula_fuzzy - Draw a dark nebula in the 'fuzzy' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+
+void draw_dark_nebula_fuzzy(const chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
                             const double radius_major, const double radius_minor) {
     draw_ellipsoid_fuzzy(
         s, axis_pa, x_canvas, y_canvas, radius_major, radius_minor,
@@ -333,15 +464,30 @@ void draw_dark_nebula_fuzzy(chart_config *s, const double axis_pa, const double 
         gsl_max(s->galaxy_col0.blu, s->twilight_zenith_col.blu));
 }
 
-void draw_galaxy_cluster_fuzzy(chart_config *s, const double axis_pa, const double x_canvas, const double y_canvas,
-                               const double radius_major, const double radius_minor) {
+//! draw_galaxy_cluster_fuzzy - Draw a galaxy cluster in the 'fuzzy' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+
+void draw_galaxy_cluster_fuzzy(const chart_config *s, const double axis_pa, const double x_canvas,
+                               const double y_canvas, const double radius_major, const double radius_minor) {
     draw_ellipsoid_fuzzy(
         s, axis_pa, x_canvas, y_canvas, radius_major, radius_minor,
         0.75 * s->dso_galaxy_col.alpha,
         s->dso_galaxy_col.red, s->dso_galaxy_col.grn, s->dso_galaxy_col.blu);
 }
 
-void draw_generic_nebula_fuzzy(chart_config *s, const double x_canvas, const double y_canvas, const double point_size) {
+//! draw_generic_nebula_fuzzy - Draw a generic nebula in the 'fuzzy' DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_canvas - The X position of the DSO, in Cairo coordinates
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo coordinates
+//! \param [in] point_size - The size of the symbol used to represent the DSO, in Cairo coordinates
+
+void draw_generic_nebula_fuzzy(const chart_config *s, const double x_canvas, const double y_canvas,
+                               const double point_size) {
     const double r_feather_end = 1.35;
 
     cairo_new_path(s->cairo_draw);
@@ -359,14 +505,17 @@ void draw_generic_nebula_fuzzy(chart_config *s, const double x_canvas, const dou
 // -------------- Top-level renders for DSO types --------------
 
 //! draw_open_cluster - Draw an open cluster in whichever is the currently selected DSO representation style.
-//! \param [in|out] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
 //! \param [in] x_tangent - The X position of the DSO, in tangent plane coordinates, radians
 //! \param [in] y_tangent - The Y position of the DSO, in tangent plane coordinates, radians
 //! \param [in] x_canvas - The X position of the DSO, in Cairo pixels
 //! \param [in] y_canvas - The Y position of the DSO, in Cairo pixels
 //! \param [in] radius - The radius of the DSO, in Cairo coordinates
+//! \param [out] possible_positions - Array to populate with possible positions for this DSO's label. Must have
+//! space for at least four entries. If NULL, no label positions are returned.
+//! \param [out] possible_position_count - The number of entries written to <possible_positions>
 
-void draw_open_cluster(chart_config *s, const double x_tangent, const double y_tangent,
+void draw_open_cluster(const chart_config *s, const double x_tangent, const double y_tangent,
                        const double x_canvas, const double y_canvas, const double radius,
                        label_position *possible_positions, int *possible_position_count) {
     // Render object
@@ -390,7 +539,18 @@ void draw_open_cluster(chart_config *s, const double x_tangent, const double y_t
     }
 }
 
-void draw_globular_cluster(chart_config *s, const double x_tangent, const double y_tangent,
+//! draw_globular_cluster - Draw a globular cluster in whichever is the currently selected DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_tangent - The X position of the DSO, in tangent plane coordinates, radians
+//! \param [in] y_tangent - The Y position of the DSO, in tangent plane coordinates, radians
+//! \param [in] x_canvas - The X position of the DSO, in Cairo pixels
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo pixels
+//! \param [in] radius - The radius of the DSO, in Cairo coordinates
+//! \param [out] possible_positions - Array to populate with possible positions for this DSO's label. Must have
+//! space for at least four entries. If NULL, no label positions are returned.
+//! \param [out] possible_position_count - The number of entries written to <possible_positions>
+
+void draw_globular_cluster(const chart_config *s, const double x_tangent, const double y_tangent,
                            const double x_canvas, const double y_canvas, const double radius,
                            label_position *possible_positions, int *possible_position_count) {
     // Render object
@@ -414,7 +574,18 @@ void draw_globular_cluster(chart_config *s, const double x_tangent, const double
     }
 }
 
-void draw_planetary_nebula(chart_config *s, const double x_tangent, const double y_tangent,
+//! draw_planetary_nebula - Draw a planetary nebula in whichever is the currently selected DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_tangent - The X position of the DSO, in tangent plane coordinates, radians
+//! \param [in] y_tangent - The Y position of the DSO, in tangent plane coordinates, radians
+//! \param [in] x_canvas - The X position of the DSO, in Cairo pixels
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo pixels
+//! \param [in] point_size - The size of the symbol used to represent the DSO, in Cairo coordinates
+//! \param [out] possible_positions - Array to populate with possible positions for this DSO's label. Must have
+//! space for at least four entries. If NULL, no label positions are returned.
+//! \param [out] possible_position_count - The number of entries written to <possible_positions>
+
+void draw_planetary_nebula(const chart_config *s, const double x_tangent, const double y_tangent,
                            const double x_canvas, const double y_canvas, const double point_size,
                            label_position *possible_positions, int *possible_position_count) {
     // Render object
@@ -437,6 +608,14 @@ void draw_planetary_nebula(chart_config *s, const double x_tangent, const double
         *possible_position_count = 4;
     }
 }
+
+//! populate_galaxy_label_position - Populate a possible label position at a given offset and direction from an
+//! elliptical DSO, with text alignment chosen so that the label extends away from the object.
+//! \param [out] possible_position - The label position structure to populate
+//! \param [in] x_tangent - The X position of the DSO, in tangent plane coordinates, radians
+//! \param [in] y_tangent - The Y position of the DSO, in tangent plane coordinates, radians
+//! \param [in] radius - The distance of the label from the centre of the DSO, in Cairo coordinates
+//! \param [in] theta - The direction of the label from the centre of the DSO, in radians
 
 void populate_galaxy_label_position(label_position *possible_position,
                                     const double x_tangent, const double y_tangent,
@@ -466,7 +645,20 @@ void populate_galaxy_label_position(label_position *possible_position,
     };
 }
 
-void draw_galaxy(chart_config *s, const double axis_pa, const double x_tangent, const double y_tangent,
+//! draw_galaxy - Draw a galaxy in whichever is the currently selected DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_tangent - The X position of the DSO, in tangent plane coordinates, radians
+//! \param [in] y_tangent - The Y position of the DSO, in tangent plane coordinates, radians
+//! \param [in] x_canvas - The X position of the DSO, in Cairo pixels
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo pixels
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+//! \param [out] possible_positions - Array to populate with possible positions for this DSO's label. Must have
+//! space for at least four entries. If NULL, no label positions are returned.
+//! \param [out] possible_position_count - The number of entries written to <possible_positions>
+
+void draw_galaxy(const chart_config *s, const double axis_pa, const double x_tangent, const double y_tangent,
                  const double x_canvas, const double y_canvas,
                  const double radius_major, const double radius_minor,
                  label_position *possible_positions, int *possible_position_count) {
@@ -494,7 +686,21 @@ void draw_galaxy(chart_config *s, const double axis_pa, const double x_tangent, 
     }
 }
 
-void draw_galaxy_cluster(chart_config *s, const double axis_pa, const double x_tangent, const double y_tangent,
+//! draw_galaxy_cluster - Draw a galaxy cluster in whichever is the currently selected DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_tangent - The X position of the DSO, in tangent plane coordinates, radians
+//! \param [in] y_tangent - The Y position of the DSO, in tangent plane coordinates, radians
+//! \param [in] x_canvas - The X position of the DSO, in Cairo pixels
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo pixels
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+//! \param [in] size_unset - Boolean flag indicating that the size of the cluster is unknown
+//! \param [out] possible_positions - Array to populate with possible positions for this DSO's label. Must have
+//! space for at least four entries. If NULL, no label positions are returned.
+//! \param [out] possible_position_count - The number of entries written to <possible_positions>
+
+void draw_galaxy_cluster(const chart_config *s, const double axis_pa, const double x_tangent, const double y_tangent,
                          const double x_canvas, const double y_canvas, const double radius_major,
                          const double radius_minor, const int size_unset, label_position *possible_positions,
                          int *possible_position_count) {
@@ -522,7 +728,20 @@ void draw_galaxy_cluster(chart_config *s, const double axis_pa, const double x_t
     }
 }
 
-void draw_dark_nebula(chart_config *s, const double axis_pa, const double x_tangent, const double y_tangent,
+//! draw_dark_nebula - Draw a dark nebula in whichever is the currently selected DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] axis_pa - The position angle of the DSO's major axis, in degrees
+//! \param [in] x_tangent - The X position of the DSO, in tangent plane coordinates, radians
+//! \param [in] y_tangent - The Y position of the DSO, in tangent plane coordinates, radians
+//! \param [in] x_canvas - The X position of the DSO, in Cairo pixels
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo pixels
+//! \param [in] radius_major - The semi-major axis of the DSO, in Cairo coordinates
+//! \param [in] radius_minor - The semi-minor axis of the DSO, in Cairo coordinates
+//! \param [out] possible_positions - Array to populate with possible positions for this DSO's label. Must have
+//! space for at least four entries. If NULL, no label positions are returned.
+//! \param [out] possible_position_count - The number of entries written to <possible_positions>
+
+void draw_dark_nebula(const chart_config *s, const double axis_pa, const double x_tangent, const double y_tangent,
                       const double x_canvas, const double y_canvas,
                       const double radius_major, const double radius_minor,
                       label_position *possible_positions, int *possible_position_count) {
@@ -550,7 +769,18 @@ void draw_dark_nebula(chart_config *s, const double axis_pa, const double x_tang
     }
 }
 
-void draw_generic_nebula(chart_config *s, const double x_tangent, const double y_tangent,
+//! draw_generic_nebula - Draw a generic nebula in whichever is the currently selected DSO representation style.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x_tangent - The X position of the DSO, in tangent plane coordinates, radians
+//! \param [in] y_tangent - The Y position of the DSO, in tangent plane coordinates, radians
+//! \param [in] x_canvas - The X position of the DSO, in Cairo pixels
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo pixels
+//! \param [in] point_size - The size of the symbol used to represent the DSO, in Cairo coordinates
+//! \param [out] possible_positions - Array to populate with possible positions for this DSO's label. Must have
+//! space for at least four entries. If NULL, no label positions are returned.
+//! \param [out] possible_position_count - The number of entries written to <possible_positions>
+
+void draw_generic_nebula(const chart_config *s, const double x_tangent, const double y_tangent,
                          const double x_canvas, const double y_canvas, const double point_size,
                          label_position *possible_positions, int *possible_position_count) {
     // Render object
@@ -574,14 +804,46 @@ void draw_generic_nebula(chart_config *s, const double x_tangent, const double y
     }
 }
 
+//! draw_highlighted_dso - Draw a highlighted DSO as an eight-pointed star, in place of its usual symbol.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] col - The colour to draw the highlighted DSO
+//! \param [in] x_tangent - The X position of the DSO, in tangent plane coordinates, radians
+//! \param [in] y_tangent - The Y position of the DSO, in tangent plane coordinates, radians
+//! \param [in] x_canvas - The X position of the DSO, in Cairo pixels
+//! \param [in] y_canvas - The Y position of the DSO, in Cairo pixels
+//! \param [in] point_size - The size of the symbol used to represent the DSO, in Cairo coordinates
+//! \param [out] possible_positions - Array to populate with possible positions for this DSO's label. Must have
+//! space for at least four entries. If NULL, no label positions are returned.
+//! \param [out] possible_position_count - The number of entries written to <possible_positions>
+
+void draw_highlighted_dso(const chart_config *s, const colour col, const double x_tangent, const double y_tangent,
+                          const double x_canvas, const double y_canvas, const double point_size,
+                          label_position *possible_positions, int *possible_position_count) {
+    // Render object
+    cairo_set_source_rgba(s->cairo_draw, col.red, col.grn, col.blu, col.alpha);
+    cairo_new_path(s->cairo_draw);
+    const double spike_length = draw_object_highlight(s->cairo_draw, x_canvas, y_canvas, point_size);
+    cairo_fill(s->cairo_draw);
+
+    // Populate possible positions for the label for this object, clear of the spikes
+    if (possible_positions != NULL) {
+        const double offset = 0.8 * s->mm + spike_length;
+        possible_positions[0] = (label_position){x_tangent, y_tangent, 0, offset, 0, -1, 0};
+        possible_positions[1] = (label_position){x_tangent, y_tangent, 0, -offset, 0, 1, 0};
+        possible_positions[2] = (label_position){x_tangent, y_tangent, 0, 0, offset, 0, -1};
+        possible_positions[3] = (label_position){x_tangent, y_tangent, 0, 0, -offset, 0, 1};
+        *possible_position_count = 4;
+    }
+}
+
 // -------------- Plotting functions --------------
 
 //! plot_deep_sky_objects - Draw deep sky objects onto a star chart
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param page - A <cairo_page> structure defining the cairo drawing context.
-//! \param messier_only - Boolean flag indicating whether we're only displaying Messier objects
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] page - A <cairo_page> structure defining the cairo drawing context.
+//! \param [in] messier_only - Boolean flag indicating whether we're only displaying Messier objects
 
-void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only) {
+void plot_deep_sky_objects(chart_config *s, cairo_page *page, const int messier_only) {
     // Path to where deep sky object catalogue is stored
     const char *dso_object_catalogue = s->dso_catalogue_file;
 
@@ -610,23 +872,23 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only) 
 
         // Extract data from line of text
         while (*line_ptr == ' ') line_ptr++;
-        int messier_num = (int) get_float(line_ptr, NULL);
+        const int messier_num = (int) get_float(line_ptr, NULL);
         line_ptr = next_word(line_ptr);
-        int ngc_num = (int) get_float(line_ptr, NULL);
+        const int ngc_num = (int) get_float(line_ptr, NULL);
         line_ptr = next_word(line_ptr);
-        int ic_num = (int) get_float(line_ptr, NULL);
+        const int ic_num = (int) get_float(line_ptr, NULL);
         line_ptr = next_word(line_ptr);
-        double ra = get_float(line_ptr, NULL); // hours; J2000
+        const double ra = get_float(line_ptr, NULL); // hours; J2000
         line_ptr = next_word(line_ptr);
-        double dec = get_float(line_ptr, NULL); // degrees; J2000
+        const double dec = get_float(line_ptr, NULL); // degrees; J2000
         line_ptr = next_word(line_ptr);
-        double mag = get_float(line_ptr, NULL); // magnitude
+        const double mag = get_float(line_ptr, NULL); // magnitude
         line_ptr = next_word(line_ptr);
-        double axis_major = get_float(line_ptr, NULL); // diameter; arcminutes
+        const double axis_major = get_float(line_ptr, NULL); // diameter; arcminutes
         line_ptr = next_word(line_ptr);
-        double axis_minor = get_float(line_ptr, NULL); // diameter; arcminutes
+        const double axis_minor = get_float(line_ptr, NULL); // diameter; arcminutes
         line_ptr = next_word(line_ptr);
-        double axis_pa = get_float(line_ptr, NULL); // position angle; degrees
+        const double axis_pa = get_float(line_ptr, NULL); // position angle; degrees
 
         // Read object type
         char type_string[16];
@@ -651,7 +913,7 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only) 
 
         // Project RA and Dec of object into tangent-plane coordinates on the star chart (radians)
         double x_tangent, y_tangent;
-        plane_project(&x_tangent, &y_tangent, s, ra * M_PI / 12, dec * M_PI / 180, 0);
+        plane_project(&x_tangent, &y_tangent, s, ra * M_PI / 12, dec * M_PI / 180, epoch_j2000, 0);
 
         // Reject this object if it falls outside the plot area
         if ((!gsl_finite(x_tangent)) || (!gsl_finite(y_tangent))) {
@@ -686,8 +948,8 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only) 
         double x_canvas, y_canvas; // Position, in Cairo pixels
         const double pt = s->dpi * 1. / 72; // 1 pt, in Cairo pixels
         const double point_size = 0.75 * 3 * pt * s->dso_point_size_scaling; // Cairo pixels
-        double image_scale = s->width * s->cm / (s->x_max - s->x_min); // Cairo pixels per radian
-        double arcminute = image_scale / (180 / M_PI * 60); // Cairo pixels per arcminute
+        const double image_scale = s->width * s->cm / (s->x_max - s->x_min); // Cairo pixels per radian
+        const double arcminute = image_scale / (180 / M_PI * 60); // Cairo pixels per arcminute
         fetch_canvas_coordinates(&x_canvas, &y_canvas, x_tangent, y_tangent, s);
 
         // Test the type of this object
@@ -698,8 +960,20 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only) 
         const int is_galaxy = (strncmp(type_string, "Gx", 2) == 0) && !is_galaxy_cluster;
         const int is_dark_nebula = (strncmp(type_string, "Dk", 2) == 0);
 
+        // Consider whether to write a text label next to this deep sky object, and whether to highlight it
+        int label_must_display, object_must_highlight;
+        const double label_priority = dso_labelling_priority(s, object_name, mag, label_counter,
+                                                             &label_must_display, &object_must_highlight);
+
         // Draw the appropriate symbol for this object
-        if (is_open_cluster) {
+        if (object_must_highlight) {
+            // Draw a highlighted object as an eight-pointed star, in the colour used for its object type
+            colour col = s->dso_nebula_col;
+            if (is_open_cluster || is_globular_cluster) col = s->dso_cluster_col;
+            else if (is_galaxy || is_galaxy_cluster) col = s->dso_galaxy_col;
+            draw_highlighted_dso(s, col, x_tangent, y_tangent, x_canvas, y_canvas, point_size,
+                                 possible_positions, &possible_position_count);
+        } else if (is_open_cluster) {
             // Draw an open cluster
             const double radius = gsl_max((axis_major + axis_minor) / 4 * arcminute, point_size * 1.2);
             draw_open_cluster(s, x_tangent, y_tangent, x_canvas, y_canvas, radius,
@@ -732,7 +1006,7 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only) 
 
             // Work out direction of north on the chart
             double x2, y2;
-            plane_project(&x2, &y2, s, ra * M_PI / 12, (dec + 1e-3) * M_PI / 180, 0);
+            plane_project(&x2, &y2, s, ra * M_PI / 12, (dec + 1e-3) * M_PI / 180, epoch_j2000, 0);
 
             // Check output is finite
             if ((!gsl_finite(x2)) || (!gsl_finite(y2))) {
@@ -765,8 +1039,9 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only) 
                                       x_tangent, x_tangent, y_tangent, y_tangent);
         }
 
-        // Consider whether to write a text label next to this deep sky object
-        const double label_priority = dso_labelling_priority(s, object_name, mag, label_counter);
+        // Labels which must be displayed are not added to the collision map
+        const int label_add_to_collision_map = !label_must_display;
+
         if (isfinite(label_priority)) {
             // Write a text label for this object
             const int show_name = s->dso_names;
@@ -777,7 +1052,8 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only) 
                 chart_label_buffer(page, s, s->dso_label_col, object_name,
                                    possible_positions, possible_position_count,
                                    multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                   0, 0, 0, label_priority);
+                                   0, 0, 0, label_priority,
+                                   label_must_display, label_add_to_collision_map);
                 label_counter++;
             }
             if (show_mag) {
@@ -785,7 +1061,8 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only) 
                 chart_label_buffer(page, s, s->dso_label_col, temp_err_string,
                                    possible_positions, possible_position_count,
                                    multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                   0, 0, 0, label_priority);
+                                   0, 0, 0, label_priority,
+                                   label_must_display, label_add_to_collision_map);
                 label_counter++;
             }
         }
@@ -802,10 +1079,10 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only) 
 }
 
 //! draw_dso_symbol_key - Draw a legend below the star chart indicating the symbols used to represent deep sky objects.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param legend_y_pos - The vertical pixel position of the top of the next legend to go under the star chart.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] legend_y_pos - The vertical pixel position of the top of the next legend to go under the star chart.
 
-double draw_dso_symbol_key(chart_config *s, const double legend_y_pos) {
+double draw_dso_symbol_key(const chart_config *s, const double legend_y_pos) {
     const double w_left = 0.4; // The left margin
     const double w_item = 3.7 * s->font_size; // The width of each legend item (cm)
 
@@ -842,7 +1119,7 @@ double draw_dso_symbol_key(chart_config *s, const double legend_y_pos) {
     cairo_select_font_face(s->cairo_draw, s->font_family, CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
 
     // Set point size for all legend entries
-    double point_size = 0.2 * s->cm;
+    const double point_size = 0.2 * s->cm;
 
     // Draw legend item for galaxy
     if (position_galaxy >= 0) {

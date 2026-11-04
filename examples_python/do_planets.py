@@ -3,7 +3,7 @@
 # do_planets.py
 
 """
-Render planet charts.
+Render a batch of planet finder charts.
 """
 
 import os
@@ -181,7 +181,6 @@ for colour_scheme in chart_templates.colour_schemes.keys():
     ):
         renderer: ChartRender = ChartRender()
         renderer.configure(settings=chart_templates.colour_schemes[colour_scheme]['global_settings'])
-        renderer.configure(settings=chart_templates.colour_schemes[colour_scheme]['flat_background'])
         renderer.configure(settings=chart_settings)
         renderer.configure_multivalued_from_list(settings=chart_settings_epochs)
         for suffix in ('png', 'svg', 'pdf'):

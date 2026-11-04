@@ -40,19 +40,20 @@
 
 //! solar_system_write_ephemeris_definitions - Write the ephemeris requests for the positions of each solar system
 //! object we are to show.
-//! \param [in] solar_system_ids - The list of the ID strings of the solar system bodies to show (e.g. `P1` for Mercury).
-//! \param [in] julian_date - Julian date for which we are plotting the positions of solar system objects.
+//! \param [in] solar_system_ids - The list of the ID strings of the solar system bodies to show (e.g. `P1` for
+//! Mercury).
+//! \param [in] julian_date - Julian date for which we are plotting the positions of solar system objects (TT).
 //! \param [in] object_count - The final number of solar system objects we are to display.
 //! \param [in] ephemeris_definitions_out - Array into which we write the definition strings.
 
 void solar_system_write_ephemeris_definitions(const char (*solar_system_ids)[N_TRACES_MAX][FNAME_LENGTH],
-                                              double julian_date, int object_count,
+                                              const double julian_date, const int object_count,
                                               char (*ephemeris_definitions_out)[N_TRACES_MAX][FNAME_LENGTH]) {
-    const double jd = julian_date;
+    const double jd_tt = julian_date;
 
     for (int i = 0; i < object_count; i++) {
         snprintf((*ephemeris_definitions_out)[i], FNAME_LENGTH, "%s,%.6f,%.6f,%.6f",
-                 (*solar_system_ids)[i], jd, jd + 0.1, 0.5);
+                 (*solar_system_ids)[i], jd_tt, jd_tt + 0.1, 0.5);
         (*ephemeris_definitions_out)[i][FNAME_LENGTH - 1] = '\0';
     }
 }
@@ -68,15 +69,18 @@ void solar_system_write_ephemeris_definitions(const char (*solar_system_ids)[N_T
 //! \param [in] is_comet - Boolean flag indicating whether to draw a cometary tail on this object
 //! \param [in] sun_pa - Position angle of the Sun relative to this object; radians. Used to draw a tail, if shown.
 //! \param [in] label - Text label to place next to this object
-//! \param [in] priority_in - Optional priority for labelling this object; if NULL then a default value is computed
+//! \param [in] priority_in - Optional priority for labelling this object; if NULL then a default value is used
+//! \param [in] must_display - Boolean indicating whether the label for this object must be displayed
+//! \param [in] must_highlight - Boolean indicating whether to highlight this object by drawing it as a sparkle
 //! \param [in] possible_positions_in_count - Optional list of possible positions for labelling this object; if NULL
 //! then a default set of positions are computed
 //! \param [in] possible_positions_in - Optional list of possible positions for labelling this object; if NULL then a
 //! default set of positions are computed
 
 void draw_solar_system_object(chart_config *s, cairo_page *page, const colour object_colour, const colour label_colour,
-                              const double mag, double x, double y, const int is_comet, const double sun_pa,
+                              const double mag, const double x, const double y, const int is_comet, const double sun_pa,
                               const char *label, const double *priority_in,
+                              const int must_display, const int must_highlight,
                               const int *possible_positions_in_count, const label_position *possible_positions_in) {
     // Convert tangent-plane coordinates into cairo pixel coordinates
     double x_canvas, y_canvas;
@@ -137,17 +141,24 @@ void draw_solar_system_object(chart_config *s, cairo_page *page, const colour ob
         cairo_pattern_destroy(p);
     }
 
-    // Draw a circular splodge on the star chart
+    // Radius of the area around this object where text labels may not be placed
+    double exclusion_radius = size_cairo; // Cairo pixels
+
+    // Draw a circular splodge on the star chart, or a sparkle if it is highlighted
     cairo_set_source_rgba(s->cairo_draw, object_colour.red, object_colour.grn, object_colour.blu, object_colour.alpha);
     cairo_new_path(s->cairo_draw);
-    cairo_arc(s->cairo_draw, x_canvas, y_canvas, size_cairo, 0, 2 * M_PI);
 
-    if (!is_comet) {
+    if (must_highlight) {
+        exclusion_radius = draw_object_highlight(s->cairo_draw, x_canvas, y_canvas, size_cairo);
+        cairo_fill(s->cairo_draw);
+    } else if (!is_comet) {
+        cairo_arc(s->cairo_draw, x_canvas, y_canvas, size_cairo, 0, 2 * M_PI);
         cairo_fill_preserve(s->cairo_draw);
         cairo_set_source_rgb(s->cairo_draw, 0, 0, 0);
         cairo_set_line_width(s->cairo_draw, 0.36 * s->line_width_base);
         cairo_stroke(s->cairo_draw);
     } else {
+        cairo_arc(s->cairo_draw, x_canvas, y_canvas, size_cairo, 0, 2 * M_PI);
         cairo_fill(s->cairo_draw);
         cairo_set_source_rgb(s->cairo_draw, 0, 0, 0);
         cairo_set_line_width(s->cairo_draw, 0.36 * s->line_width_base);
@@ -161,9 +172,9 @@ void draw_solar_system_object(chart_config *s, cairo_page *page, const colour ob
     {
         double x_exclusion_0, y_exclusion_0;
         double x_exclusion_1, y_exclusion_1;
-        fetch_graph_coordinates(x_canvas - size_cairo, y_canvas - size_cairo,
+        fetch_graph_coordinates(x_canvas - exclusion_radius, y_canvas - exclusion_radius,
                                 &x_exclusion_0, &y_exclusion_0, s);
-        fetch_graph_coordinates(x_canvas + size_cairo, y_canvas + size_cairo,
+        fetch_graph_coordinates(x_canvas + exclusion_radius, y_canvas + exclusion_radius,
                                 &x_exclusion_1, &y_exclusion_1, s);
         chart_add_label_exclusion(page, s,
                                   x_exclusion_0, x_exclusion_1,
@@ -171,7 +182,7 @@ void draw_solar_system_object(chart_config *s, cairo_page *page, const colour ob
     }
 
     // How far should we move this label to the side of the planet, to avoid writing text on top of the planet?
-    const double horizontal_offset = size * s->dpi + 0.075 * s->cm;
+    const double horizontal_offset = exclusion_radius + 0.075 * s->cm;
 
     // Calculate priority for this label
     double priority;
@@ -179,17 +190,13 @@ void draw_solar_system_object(chart_config *s, cairo_page *page, const colour ob
     if (priority_in != NULL) {
         priority = *priority_in;
     } else {
-        priority = s->must_show_all_ephemeris_labels ? -1 : 0;
+        priority = 0;
     }
 
     // Default possible positions for this label
-    const label_position *possible_positions_default = (label_position[4]){
-        {x, y, 0, horizontal_offset, 0, -1, 0},
-        {x, y, 0, -horizontal_offset, 0, 1, 0},
-        {x, y, 0, 0, horizontal_offset, 0, -1},
-        {x, y, 0, 0, -horizontal_offset, 0, 1}
-    };
-    const int possible_positions_default_count = 4;
+    label_position possible_positions_default[MAX_POINT_LABEL_POSITIONS];
+    const int possible_positions_default_count = chart_label_point_positions(
+        possible_positions_default, x, y, horizontal_offset);
 
     // Create a list of possible positions for labels for this object
     const label_position *possible_positions = NULL;
@@ -208,7 +215,7 @@ void draw_solar_system_object(chart_config *s, cairo_page *page, const colour ob
     chart_label_buffer(page, s, label_colour, label,
                        possible_positions, possible_positions_count,
                        0, 0, 1.4 * s->label_font_size_scaling,
-                       0, 0, 0, priority);
+                       0, 0, 0, priority, must_display, 1);
 }
 
 //! draw_moon - Draw a representation of the Moon's phase onto the chart.
@@ -220,7 +227,7 @@ void draw_solar_system_object(chart_config *s, cairo_page *page, const colour ob
 //! \param [in] ra - Right ascension of the Moon (radians; J2000)
 //! \param [in] dec - Declination of the Moon (radians; J2000)
 //! \param [in] ang_size - Angular size of the Moon (diameter; arcseconds)
-//! \param [in] julian_date - Julian date of the chart (used to compute the Moon's phase)
+//! \param [in] julian_date - Julian date of the chart (TT; used to compute the Moon's phase)
 //! \param [in] label - Text label to place next to this object
 
 void draw_moon(chart_config *s, cairo_page *page, const colour label_colour,
@@ -247,10 +254,10 @@ void draw_moon(chart_config *s, cairo_page *page, const colour label_colour,
     fetch_canvas_coordinates(&x_canvas, &y_canvas, x, y, s);
 
     // Calculate scaling of Cairo units per degree on the sky
-    double angle_scaling = cairo_units_per_degree(s);
+    const double angle_scaling = cairo_units_per_degree(s);
 
     // Calculate the radius of this object on tha canvas
-    double size_cairo = (ang_size / 2 / 3600.) * s->solar_system_sun_actual_size_scaling * angle_scaling;
+    const double size_cairo = (ang_size / 2 / 3600.) * s->solar_system_sun_actual_size_scaling * angle_scaling;
 
     // Draw a circular splodge on the star chart
     cairo_set_source_rgba(s->cairo_draw, s->solar_system_moon_colour.red, s->solar_system_moon_colour.grn,
@@ -322,7 +329,7 @@ void draw_moon(chart_config *s, cairo_page *page, const colour label_colour,
                            {x, y, 0, horizontal_offset, 0, -1, 0},
                            {x, y, 0, -horizontal_offset, 0, 1, 0}
                        }, 2,
-                       0, 0, 1.2 * s->label_font_size_scaling, 0, 0, 0, 0);
+                       0, 0, 1.2 * s->label_font_size_scaling, 0, 0, 0, 0, 0, 1);
 }
 
 //! draw_sun - Draw a representation of the Moon's phase onto the chart.
@@ -341,10 +348,10 @@ void draw_sun(chart_config *s, cairo_page *page, const colour label_colour,
     fetch_canvas_coordinates(&x_canvas, &y_canvas, x, y, s);
 
     // Calculate scaling of Cairo units per degree on the sky
-    double angle_scaling = cairo_units_per_degree(s);
+    const double angle_scaling = cairo_units_per_degree(s);
 
     // Calculate the radius of this object on tha canvas
-    double size_cairo = (ang_size / 2 / 3600.) * s->solar_system_sun_actual_size_scaling * angle_scaling;
+    const double size_cairo = (ang_size / 2 / 3600.) * s->solar_system_sun_actual_size_scaling * angle_scaling;
 
     // Draw a circular splodge on the star chart
     cairo_set_source_rgba(s->cairo_draw, s->solar_system_sun_col.red, s->solar_system_sun_col.grn,
@@ -375,12 +382,12 @@ void draw_sun(chart_config *s, cairo_page *page, const colour label_colour,
                            {x, y, 0, horizontal_offset, 0, -1, 0},
                            {x, y, 0, -horizontal_offset, 0, 1, 0}
                        }, 2,
-                       0, 0, 1.2 * s->label_font_size_scaling, 0, 0, 0, 0);
+                       0, 0, 1.2 * s->label_font_size_scaling, 0, 0, 0, 0, 0, 1);
 }
 
 //! plot_solar_system - Plot the positions of solar system objects.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param page - A <cairo_page> structure defining the cairo drawing context.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] page - A <cairo_page> structure defining the cairo drawing context.
 
 void plot_solar_system(chart_config *s, cairo_page *page) {
     // Loop over all the objects to display
@@ -391,7 +398,7 @@ void plot_solar_system(chart_config *s, cairo_page *page) {
         // Cannot plot objects with empty ephemeris data structures
         if (e->point_count > 0) {
             // Look up the celestial coordinates of this object
-            const double jd = e->data[0].jd;
+            const double jd_tt = e->data[0].jd; // TT
             const double ra = e->data[0].ra; // radians
             const double dec = e->data[0].dec; // radians
             const double ang_size = e->data[0].angular_size; // diameter; arcseconds
@@ -406,9 +413,14 @@ void plot_solar_system(chart_config *s, cairo_page *page) {
             // Check whether this is the Sun
             const int is_sun = (str_cmp_no_case(e->obj_id, "sun") == 0);
 
+            // Work out whether to show objects below the horizon
+            int allow_below_horizon = 0;
+            if (s->show_sun_in_front_of_ground) allow_below_horizon |= is_sun;
+            if (s->show_planets_in_front_of_ground) allow_below_horizon = 1;
+
             // Work out coordinates of this object on the star chart (tangent plane coordinates)
             double x, y; // radians
-            plane_project(&x, &y, s, ra, dec, is_sun);
+            plane_project(&x, &y, s, ra, dec, epoch_j2000, allow_below_horizon);
 
             // Ignore this object if it falls outside the plot area
             if ((!gsl_finite(x)) || (!gsl_finite(y)) ||
@@ -426,7 +438,7 @@ void plot_solar_system(chart_config *s, cairo_page *page) {
             // Draw this object
             if (is_moon && s->solar_system_show_moon_phase) {
                 // Show Moon with representation of phase
-                draw_moon(s, page, colour_label_final, x, y, ra, dec, ang_size, jd,
+                draw_moon(s, page, colour_label_final, x, y, ra, dec, ang_size, jd_tt,
                           s->solar_system_labels[obj_id]);
             } else if (is_sun && s->solar_system_sun_actual_size) {
                 // Show Sun at actual scale
@@ -435,11 +447,19 @@ void plot_solar_system(chart_config *s, cairo_page *page) {
                 // If object is fainter than mag limit, then ensure the splodge we draw is not too small
                 const double mag_size = gsl_min(mag, s->solar_system_minimum_size);
 
-                // Draw a circular splodge on the star chart
+                // Check whether this object is in the list of objects to highlight, either by name or by ID
+                int custom_label, highlight_by_name, highlight_by_id;
+                config_check_custom_labels(s, s->solar_system_labels[obj_id], &custom_label, &highlight_by_name);
+                config_check_custom_labels(s, e->obj_id, &custom_label, &highlight_by_id);
+                const int must_highlight = highlight_by_name || highlight_by_id;
+
+                // Draw a circular splodge on the star chart, or a sparkle if it is highlighted. The labels of
+                // highlighted objects must be displayed.
                 draw_solar_system_object(s, page, colour_final, colour_label_final,
                                          mag_size, x, y, is_comet, sun_pa,
                                          s->solar_system_labels[obj_id],
-                                         NULL, NULL, NULL);
+                                         NULL, s->must_show_all_ephemeris_labels || must_highlight,
+                                         must_highlight, NULL, NULL);
             }
         }
     }

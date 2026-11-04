@@ -43,23 +43,24 @@ static const char cardinal_label[16][6] = {
 };
 
 //! project_alt_az_to_xy - Project an (alt, az) pair into a position within the tangent plane.
-//! \param s  - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param alt - The altitude to project into tangent plane coordinates (radians)
-//! \param az - The azimuth to project into tangent plane coordinates (radians)
-//! \param x_pixels_out - The output x coordinate within the tangent plane (pixels)
-//! \param y_pixels_out - The output y coordinate within the tangent plane (pixels)
-//! \param x_tangent_out - The output x coordinate within the tangent plane (radians)
-//! \param y_tangent_out - The output y coordinate within the tangent plane (radians)
+//! \param [in] s  - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] alt - The altitude to project into tangent plane coordinates (radians)
+//! \param [in] az - The azimuth to project into tangent plane coordinates (radians)
+//! \param [out] x_pixels_out - The output x coordinate within the tangent plane (pixels)
+//! \param [out] y_pixels_out - The output y coordinate within the tangent plane (pixels)
+//! \param [out] x_tangent_out - The output x coordinate within the tangent plane (radians)
+//! \param [out] y_tangent_out - The output y coordinate within the tangent plane (radians)
 
-void project_alt_az_to_xy(chart_config *s, double alt, double az,
+void project_alt_az_to_xy(const chart_config *s, const double alt, const double az,
                           double *x_pixels_out, double *y_pixels_out, double *x_tangent_out, double *y_tangent_out) {
     // Convert (Alt, Az) coordinates to (RA, Dec)
-    double ra, dec;
-    convert_selected_coordinates_to_ra_dec(s, SW_COORDS_ALTAZ, az, alt, &ra, &dec);
+    double ra_j2000, dec_j2000;
+    convert_selected_coordinates_to_ra_dec(s, SW_COORDS_ALTAZ, az, alt,
+                                           epoch_j2000, &ra_j2000, &dec_j2000);
 
     // Project this point onto the drawing canvas
     double x_tangent, y_tangent;
-    plane_project(&x_tangent, &y_tangent, s, ra, dec, 0);
+    plane_project(&x_tangent, &y_tangent, s, ra_j2000, dec_j2000, epoch_j2000, 0);
 
     // Convert tangent-plane position into pixel coordinates
     double x_pixels, y_pixels;
@@ -73,24 +74,25 @@ void project_alt_az_to_xy(chart_config *s, double alt, double az,
 }
 
 //! plot_horizon - Plot the horizon onto the sky.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param page - A <cairo_page> structure defining the cairo drawing context.
+//! \param [in|out] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] ld - A <line_drawer> structure used to draw lines on a cairo surface.
+//! \param [in|out] page - A <cairo_page> structure defining the cairo drawing context.
 
 void plot_horizon(chart_config *s, line_drawer *ld, cairo_page *page) {
     // Temporarily disable horizon clipping
-    int show_horizon = s->show_horizon;
+    const int show_horizon = s->show_horizon;
     s->show_horizon = 0;
 
     // Find the coordinates of the zenith
     double ra_zenith_at_epoch, dec_zenith_at_epoch; // radians
     double ra_zenith_j2000, dec_zenith_j2000; // radians
-    get_zenith_position(s->horizon_latitude, s->horizon_longitude, s->julian_date,
+    get_zenith_position(s->horizon_latitude, s->horizon_longitude, s->julian_date_utc,
                         &ra_zenith_at_epoch, &dec_zenith_at_epoch);
-    ra_dec_to_j2000(ra_zenith_at_epoch, dec_zenith_at_epoch, s->julian_date,
+    ra_dec_to_j2000(ra_zenith_at_epoch, dec_zenith_at_epoch, s->julian_date_tt,
                     &ra_zenith_j2000, &dec_zenith_j2000);
 
     // Set line colour
-    colour horizon_colour = s->horizon_colour;
+    const colour horizon_colour = s->horizon_colour;
     ld_pen_up(ld, GSL_NAN, GSL_NAN, NULL, 1);
     cairo_set_source_rgba(s->cairo_draw,
                           horizon_colour.red, horizon_colour.grn, horizon_colour.blu,
@@ -167,7 +169,7 @@ void plot_horizon(chart_config *s, line_drawer *ld, cairo_page *page) {
                                }, 1,
                                0, 0,
                                2.5 * s->label_font_size_scaling * s->horizon_cardinal_points_marker_size,
-                               0, 0, 0, -10);
+                               0, 0, 0, 0, 1, 0);
         }
     }
 

@@ -28,6 +28,7 @@
 #include "listTools/ltList.h"
 
 #include "settings/chart_config.h"
+#include "vectorGraphics/cairo_page.h"
 
 typedef struct ld_handle {
     char *label;
@@ -37,6 +38,12 @@ typedef struct ld_handle {
     double xmin, xmax, ymin, ymax, wlin;
     chart_config *s;
     double xold, yold;
+
+    //! If not NULL, the page whose label collision map should record every line segment we draw
+    cairo_page *label_exclusion_page;
+
+    //! The end of the last line segment we drew (plot coordinates), or NaN if the current path is empty
+    double x_path_end, y_path_end;
 } line_drawer;
 
 void truncate_at_axis(double *xout, double *yout, double x0, double y0, double x1, double y1, double xmin, double xmax,
@@ -46,6 +53,8 @@ void truncate_at_axis(double *xout, double *yout, double x0, double y0, double x
 void ld_init(line_drawer *self, chart_config *s, list *xlabels, list *x2labels, list *ylabels, list *y2labels);
 
 void ld_label(line_drawer *self, char *l, int label_on_x, int label_on_y);
+
+void ld_label_exclusion(line_drawer *self, cairo_page *page);
 
 void ld_pen_up(line_drawer *self, double x, double y, const char *name, int new_line);
 

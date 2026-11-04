@@ -2,7 +2,7 @@
 # seen from London on 1 Dec 2023
 #
 # -------------------------------------------------
-# Copyright 2015-2025 Dominic Ford
+# Copyright 2015-2026 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -27,6 +27,7 @@ INCLUDE include_files/meteor_showers_12_december.sch
 coords=alt_az
 grid_coords=alt_az
 show_horizon=1
+horizon_graphic=../data/horizon_graphics/desert.png
 horizon_cardinal_points_marker_count=16
 az_central=180
 alt_central=42

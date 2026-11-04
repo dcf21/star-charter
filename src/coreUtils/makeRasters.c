@@ -30,9 +30,9 @@
 //! \param [in] startval The value of the linear raster at out[start]
 //! \param [in] endval The value of the linear raster at out[end-1]
 
-void raster_linear(double *out, int start, int end, double startval, double endval) {
+void raster_linear(double *out, const int start, const int end, const double startval, const double endval) {
     int i = 0;
-    int n = end - start;
+    const int n = end - start;
     for (i = start; i < end; i++) out[i] = startval + (endval - startval) * (i - start) / n;
 }
 
@@ -43,8 +43,8 @@ void raster_linear(double *out, int start, int end, double startval, double endv
 //! \param [in] startval The value of the log raster at out[start]
 //! \param [in] endval The value of the log raster at out[end-1]
 
-void raster_log(double *out, int start, int end, double startval, double endval) {
+void raster_log(double *out, const int start, const int end, const double startval, const double endval) {
     int i = 0;
-    int n = end - start;
+    const int n = end - start;
     for (i = start; i < end; i++) out[i] = startval * pow(endval / startval, ((double) (i - start)) / n);
 }

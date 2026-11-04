@@ -135,7 +135,7 @@ static int search_interval(const double *array, const size_t n, const double x) 
     size_t hi = n;
 
     while (lo < hi) {
-        size_t mid = (lo + hi) / 2;
+        const size_t mid = (lo + hi) / 2;
 
         if (x < array[mid]) {
             hi = mid;
@@ -399,7 +399,7 @@ double delta_t_interpolate_iers(const DeltaTCalculator *calc, const double jd) {
     }
 
     double d = (jd - calc->jd_iers_start) / calc->s_iers;
-    size_t i = (size_t) d;
+    const size_t i = (size_t) d;
     d -= floor(d);
 
     return calc->delta_t_iers[i] + d * (calc->delta_t_iers[i + 1] - calc->delta_t_iers[i]);
@@ -414,8 +414,8 @@ double delta_t_interpolate_iers_error(const DeltaTCalculator *calc, const double
         return NAN;
     }
 
-    size_t i = (size_t) ((jd - calc->jd_iers_start) / calc->s_iers);
-    double interp = 0.5 * fabs(calc->delta_t_iers[i + 1] - calc->delta_t_iers[i]);
+    const size_t i = (size_t) ((jd - calc->jd_iers_start) / calc->s_iers);
+    const double interp = 0.5 * fabs(calc->delta_t_iers[i + 1] - calc->delta_t_iers[i]);
 
     return fmax(interp, calc->sigma[i]);
 }

@@ -2,7 +2,7 @@
 # days, with and without topocentric correction
 # 
 # -------------------------------------------------
-# Copyright 2015-2025 Dominic Ford
+# Copyright 2015-2026 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -41,6 +41,7 @@ horizon_longitude=121.5625
 shade_twilight=1
 julian_date=2460558.9479  # 18:45 CST, 5 Sept
 show_horizon=1
+horizon_graphic=../data/horizon_graphics/desert.png
 show_solar_system=1
 horizon_cardinal_points_marker_count=16
 coords=alt_az

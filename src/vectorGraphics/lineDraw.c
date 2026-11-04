@@ -32,6 +32,7 @@
 
 #include "vectorGraphics/lineDraw.h"
 #include "vectorGraphics/cairo_page.h"
+#include "vectorGraphics/label_arranger.h"
 
 //! list_add_tick - Add a label to one of the axes of a star chart, indicating a particular RA or Dec
 //! \param [out] l - The list of labels to go along a particular axis of a chart
@@ -69,9 +70,9 @@ static void list_add_tick(list *l, double x, const char *label) {
 //! \param [out] ylabels - The list of labels to place on the left edge of the chart
 //! \param [out] y2labels - The list of labels to place on the right edge of the chart
 
-void truncate_at_axis(double *xout, double *yout, double x0, double y0, double x1, double y1, double xmin, double xmax,
-                      double ymin, double ymax, char *label, list *xlabels, list *x2labels, list *ylabels,
-                      list *y2labels) {
+void truncate_at_axis(double *xout, double *yout, const double x0, const double y0, const double x1, const double y1,
+                      const double xmin, const double xmax, const double ymin, const double ymax, char *label,
+                      list *xlabels, list *x2labels, list *ylabels, list *y2labels) {
     double x, y;
 
     // Snap points which are very close to the edges to the edges, to ensure they create ticks
@@ -141,12 +142,12 @@ void truncate_at_axis(double *xout, double *yout, double x0, double y0, double x
 }
 
 //! ld_init - Initialise this module for drawing lines on star charts
-//! \param self - The <line_drawer> structure used to hold data about this line drawing module instance.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param xlabels - The list of labels to place on the bottom edge of the chart
-//! \param x2labels - The list of labels to place on the top edge of the chart
-//! \param ylabels - The list of labels to place on the left edge of the chart
-//! \param y2labels - The list of labels to place on the right edge of the chart
+//! \param [in|out] self - The <line_drawer> structure used to hold data about this line drawing module instance.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] xlabels - The list of labels to place on the bottom edge of the chart
+//! \param [in] x2labels - The list of labels to place on the top edge of the chart
+//! \param [in] ylabels - The list of labels to place on the left edge of the chart
+//! \param [in] y2labels - The list of labels to place on the right edge of the chart
 
 void ld_init(line_drawer *self, chart_config *s, list *xlabels, list *x2labels, list *ylabels, list *y2labels) {
     self->label = NULL;
@@ -166,15 +167,18 @@ void ld_init(line_drawer *self, chart_config *s, list *xlabels, list *x2labels, 
     self->wlin = s->wlin;
     self->xold = GSL_NAN;
     self->yold = GSL_NAN;
+    self->label_exclusion_page = NULL;
+    self->x_path_end = GSL_NAN;
+    self->y_path_end = GSL_NAN;
     ld_pen_up(self, GSL_NAN, GSL_NAN, NULL, 1);
     cairo_set_line_width(s->cairo_draw, 1.0 * s->line_width_base);
 }
 
 //! ld_label - Set a text label to be associated with the next line we draw on the star chart
-//! \param self - The <line_drawer> structure used to hold data about this line drawing module instance.
-//! \param l - The text label to be associated with the next line we draw
-//! \param label_on_x - Boolean indicating whether this label is allowed to be written on horizontal axes
-//! \param label_on_y - Boolean indicating whether this label is allowed to be written on vertical axes
+//! \param [in|out] self - The <line_drawer> structure used to hold data about this line drawing module instance.
+//! \param [in] l - The text label to be associated with the next line we draw
+//! \param [in] label_on_x - Boolean indicating whether this label is allowed to be written on horizontal axes
+//! \param [in] label_on_y - Boolean indicating whether this label is allowed to be written on vertical axes
 
 void ld_label(line_drawer *self, char *l, int label_on_x, int label_on_y) {
     self->label = l;
@@ -182,58 +186,125 @@ void ld_label(line_drawer *self, char *l, int label_on_x, int label_on_y) {
     self->label_on_y = label_on_y;
 }
 
-//! ld_pen_up - Lift the pen and start drawing a new line
-//! \param self - The <line_drawer> structure used to hold data about this line drawing module instance.
-//! \param x - The x coordinate of the last point of the existing line (or GSL_NAN if no point)
-//! \param y - The y coordinate of the last point of the existing line (or GSL_NAN if no point)
-//! \param name - The name of the existing line we've just finished
-//! \param new_line - Boolean flag indicating whether this is a line with a new name, or another segment of same line
+//! ld_label_exclusion - Select whether the lines we draw should be added to the label collision map, so that text
+//! labels avoid them
+//! \param [in|out] self - The <line_drawer> structure used to hold data about this line drawing module instance.
+//! \param [in] page - The page whose label collision map lines should be added to, or NULL to stop adding them
 
-void ld_pen_up(line_drawer *self, double x, double y, const char *name, int new_line) {
+void ld_label_exclusion(line_drawer *self, cairo_page *page) {
+    self->label_exclusion_page = page;
+}
+
+//! ld_path_to - Internal function to extend the current path to a point, adding the new line segment to the label
+//! collision map if requested
+//! \param [in|out] self - The <line_drawer> structure used to hold data about this line drawing module instance.
+//! \param [in] x - The x coordinate (plot coordinates) of the point to move to
+//! \param [in] y - The y coordinate (plot coordinates) of the point to move to
+
+static void ld_path_to(line_drawer *self, const double x, const double y) {
+    double x_canvas, y_canvas;
+    fetch_canvas_coordinates(&x_canvas, &y_canvas, x, y, self->s);
+    if (!self->haddata) {
+        cairo_new_path(self->s->cairo_draw);
+        cairo_move_to(self->s->cairo_draw, x_canvas, y_canvas);
+    } else cairo_line_to(self->s->cairo_draw, x_canvas, y_canvas);
+    self->haddata = 1;
+
+    // Record the line segment we have just drawn, so that labels avoid it
+    if ((self->label_exclusion_page != NULL) && gsl_finite(self->x_path_end) && gsl_finite(self->y_path_end)) {
+        chart_add_label_exclusion_line(self->label_exclusion_page, self->x_path_end, self->y_path_end, x, y);
+    }
+    self->x_path_end = x;
+    self->y_path_end = y;
+}
+
+//! ld_pen_up - Lift the pen and start drawing a new line
+//! \param [in|out] self - The <line_drawer> structure used to hold data about this line drawing module instance.
+//! \param [in] x - The x coordinate of the last point of the existing line (or GSL_NAN if no point)
+//! \param [in] y - The y coordinate of the last point of the existing line (or GSL_NAN if no point)
+//! \param [in] name - The name of the existing line we've just finished
+//! \param [in] new_line - Boolean flag indicating whether this is a line with a new name, or another segment of same
+//! line
+
+void ld_pen_up(line_drawer *self, const double x, const double y, const char *name, int new_line) {
     if ((gsl_finite(x)) && (!self->penup)) ld_point(self, x, y, name);
     if (!self->penup) {
         cairo_stroke(self->s->cairo_draw);
     }
     self->penup = 1;
+    self->x_path_end = self->y_path_end = GSL_NAN;
     if (new_line) { self->xold = self->yold = GSL_NAN; }
 }
 
 //! ld_close - Shut down this line drawing module instance. Finish any lines we've not finished drawing to canvas yet.
-//! \param self - The <line_drawer> structure used to hold data about this line drawing module instance.
+//! \param [in|out] self - The <line_drawer> structure used to hold data about this line drawing module instance.
 
 void ld_close(line_drawer *self) {
     ld_pen_up(self, GSL_NAN, GSL_NAN, "", 1);
 }
 
-//! ld_point - Add a point to a line we're drawing
-//! \param self - The <line_drawer> structure used to hold data about this line drawing module instance.
-//! \param x - The x coordinate (plot coordinates) of the point to move to
-//! \param y - The y coordinate (plot coordinates) of the point to move to
-//! \param name - The text label associated with the line we're drawing
+//! ld_wrap_shift - Some projections wrap around, so that a path which crosses the line where the projection wraps
+//! jumps by 360 degrees across the plot. Work out whether a step along a path from (x0, y0) to (x1, y1) has wrapped
+//! around in this way, and if so, by how much it jumped.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] x0 - The x coordinate (plot coordinates) of the start of the step
+//! \param [in] y0 - The y coordinate (plot coordinates) of the start of the step
+//! \param [in] x1 - The x coordinate (plot coordinates) of the end of the step
+//! \param [in] y1 - The y coordinate (plot coordinates) of the end of the step
+//! \param [out] shift_x - The jump in x caused by wrapping around (plot coordinates), or zero if no wrap
+//! \param [out] shift_y - The jump in y caused by wrapping around (plot coordinates), or zero if no wrap
 
-void ld_point(line_drawer *self, double x, double y, const char *name) {
-    int i, Nitems = 0;
+static void ld_wrap_shift(const chart_config *s, const double x0, const double y0, const double x1, const double y1,
+                          double *shift_x, double *shift_y) {
+    const double wrap_period = 2 * M_PI;
+    const double dx = x1 - x0;
+    const double dy = y1 - y0;
+
+    *shift_x = *shift_y = 0;
+    if ((!gsl_finite(dx)) || (!gsl_finite(dy))) return;
+
+    if ((s->projection == SW_PROJECTION_FLAT) || (s->projection == SW_PROJECTION_PETERS)) {
+        // These projections wrap around in longitude, at 180 degrees from the centre of the chart. The plot is then
+        // rotated by the position angle, so the jump is along the rotated longitude axis. Any step of more than 180
+        // degrees in longitude must have wrapped around.
+        const double pa = s->position_angle * M_PI / 180.;
+        const double d_longitude = dx * cos(pa) + dy * sin(pa);
+        const double wraps = round(d_longitude / wrap_period);
+        *shift_x = wraps * wrap_period * cos(pa);
+        *shift_y = wraps * wrap_period * sin(pa);
+    } else if (s->projection == SW_PROJECTION_MULTILATITUDE) {
+        // This projection wraps around independently in both x and y, and is not rotated
+        *shift_x = round(dx / wrap_period) * wrap_period;
+        *shift_y = round(dy / wrap_period) * wrap_period;
+    }
+}
+
+//! ld_point - Add a point to a line we're drawing
+//! \param [in|out] self - The <line_drawer> structure used to hold data about this line drawing module instance.
+//! \param [in] x - The x coordinate (plot coordinates) of the point to move to
+//! \param [in] y - The y coordinate (plot coordinates) of the point to move to
+//! \param [in] name - The text label associated with the line we're drawing
+
+void ld_point(line_drawer *self, const double x, const double y, const char *name) {
+    int Nitems = 0;
     double xp[4], yp[4];
-    int both_onscr = ((x < self->xmax) && (x > self->xmin) && (y < self->ymax) && (y > self->ymin) &&
-                      (self->xold < self->xmax) && (self->xold > self->xmin) && (self->yold < self->ymax) &&
-                      (self->yold > self->ymin));
-    if (((self->s->projection == SW_PROJECTION_FLAT) || (self->s->projection == SW_PROJECTION_PETERS)) &&
-        (gsl_finite(self->xold)) && both_onscr && ((x - self->xold) > self->wlin / 2)) {
-        xp[0] = x - self->wlin;
-        yp[0] = y;
+
+    // Check whether this step has wrapped around the edge of the projection. This must be checked regardless of
+    // whether either point lies within the plot area, since points often lie exactly on its edge.
+    double shift_x, shift_y;
+    ld_wrap_shift(self->s, self->xold, self->yold, x, y, &shift_x, &shift_y);
+
+    if ((shift_x != 0) || (shift_y != 0)) {
+        // Draw a line from the previous point towards the new point, continuing beyond the edge of the plot
+        xp[0] = x - shift_x;
+        yp[0] = y - shift_y;
+
+        // Lift the pen
         xp[1] = yp[1] = GSL_NAN;
-        xp[2] = self->xold + self->wlin;
-        yp[2] = y;
-        xp[3] = x;
-        yp[3] = y;
-        Nitems = 4;
-    } else if (((self->s->projection == SW_PROJECTION_FLAT) || (self->s->projection == SW_PROJECTION_PETERS)) &&
-               (gsl_finite(self->xold)) && both_onscr && ((x - self->xold) < -self->wlin / 2)) {
-        xp[0] = x + self->wlin;
-        yp[0] = y;
-        xp[1] = yp[1] = GSL_NAN;
-        xp[2] = self->xold - self->wlin;
-        yp[2] = y;
+
+        // Start a new line from the previous point, beyond the opposite edge of the plot, to the new point
+        xp[2] = self->xold + shift_x;
+        yp[2] = self->yold + shift_y;
         xp[3] = x;
         yp[3] = y;
         Nitems = 4;
@@ -242,20 +313,19 @@ void ld_point(line_drawer *self, double x, double y, const char *name) {
         yp[0] = y;
         Nitems = 1;
     }
-    for (i = 0; i < Nitems; i++) {
+    for (int i = 0; i < Nitems; i++) {
         if (!gsl_finite(xp[i])) ld_pen_up(self, GSL_NAN, GSL_NAN, NULL, 1);
         else ld_point_plot(self, xp[i], yp[i], name);
     }
 }
 
 //! ld_point_plot - Internal function to add a point to a line
-//! \param self - The <line_drawer> structure used to hold data about this line drawing module instance.
-//! \param x - The x coordinate (plot coordinates) of the point to move to
-//! \param y - The y coordinate (plot coordinates) of the point to move to
-//! \param name - The text label associated with the line we're drawing
+//! \param [in|out] self - The <line_drawer> structure used to hold data about this line drawing module instance.
+//! \param [in] x - The x coordinate (plot coordinates) of the point to move to
+//! \param [in] y - The y coordinate (plot coordinates) of the point to move to
+//! \param [in] name - The text label associated with the line we're drawing
 
 void ld_point_plot(line_drawer *self, double x, double y, const char *name) {
-    double x_canvas, y_canvas;
     if ((x < self->xmax) && (x > self->xmin) && (y < self->ymax) && (y > self->ymin)) {
         if ((gsl_finite(self->xold)) && self->penup) {
             double xo, yo;
@@ -266,19 +336,9 @@ void ld_point_plot(line_drawer *self, double x, double y, const char *name) {
                              self->label_on_y ? self->ylabels : NULL,
                              self->label_on_y ? self->y2labels : NULL);
 
-            fetch_canvas_coordinates(&x_canvas, &y_canvas, xo, yo, self->s);
-            if (!self->haddata) {
-                cairo_new_path(self->s->cairo_draw);
-                cairo_move_to(self->s->cairo_draw, x_canvas, y_canvas);
-            } else cairo_line_to(self->s->cairo_draw, x_canvas, y_canvas);
-            self->haddata = 1;
+            ld_path_to(self, xo, yo);
         }
-        fetch_canvas_coordinates(&x_canvas, &y_canvas, x, y, self->s);
-        if (!self->haddata) {
-            cairo_new_path(self->s->cairo_draw);
-            cairo_move_to(self->s->cairo_draw, x_canvas, y_canvas);
-        } else cairo_line_to(self->s->cairo_draw, x_canvas, y_canvas);
-        self->haddata = 1;
+        ld_path_to(self, x, y);
         self->penup = 0;
     } else {
         if ((gsl_finite(self->xold)) && (!self->penup)) {
@@ -290,12 +350,7 @@ void ld_point_plot(line_drawer *self, double x, double y, const char *name) {
                              self->label_on_y ? self->ylabels : NULL,
                              self->label_on_y ? self->y2labels : NULL);
 
-            fetch_canvas_coordinates(&x_canvas, &y_canvas, xo, yo, self->s);
-            if (!self->haddata) {
-                cairo_new_path(self->s->cairo_draw);
-                cairo_move_to(self->s->cairo_draw, x_canvas, y_canvas);
-            } else cairo_line_to(self->s->cairo_draw, x_canvas, y_canvas);
-            self->haddata = 1;
+            ld_path_to(self, xo, yo);
         }
         ld_pen_up(self, GSL_NAN, GSL_NAN, NULL, 0);
     }

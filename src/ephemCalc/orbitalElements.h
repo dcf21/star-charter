@@ -94,7 +94,7 @@ typedef struct orbitalElementSet {
 
 orbitalElements orbitalElements_nullOrbitalElements();
 
-int orbitalElements_binary_getSecureFlag(orbitalElementSet *set, int object_index);
+int orbitalElements_binary_getSecureFlag(const orbitalElementSet *set, int object_index);
 
 void orbitalElements_asteroids_init(int load_names);
 

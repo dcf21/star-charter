@@ -44,11 +44,11 @@ list *listInit() {
 
 //! listCopy - Create a copy of a linked list. New copies of string values are created. Dict and List values are
 //! copied only if deep is true.
-//! \param in - The linked list to copy
-//! \param deep - Flag indicating whether to make a deep copy or a shallow copy
+//! \param [in] in - The linked list to copy
+//! \param [in] deep - Flag indicating whether to make a deep copy or a shallow copy
 //! \return A copy of the linked list
 
-list *listCopy(list *in, int deep) {
+list *listCopy(const list *in, const int deep) {
     listItem *item, *outitem;
     list *out;
     out = listInit();
@@ -78,23 +78,23 @@ list *listCopy(list *in, int deep) {
 }
 
 //! listLen - Return the number of items stored in a linked list.
-//! \param in - The linked list to query
+//! \param [in] in - The linked list to query
 //! \return The number of items within the list
 
-int listLen(list *in) {
+int listLen(const list *in) {
     if (in == NULL) return 0;
     return in->length;
 }
 
 //! listAppendPtr - Append an item to a linked list, without copying the block of memory which contains it.
-//! \param in - The linked list to add the item to
-//! \param item - A void pointer to the block of memory containing this item (which must be persistent; it is not
+//! \param [in|out] in - The linked list to add the item to
+//! \param [in] item - A void pointer to the block of memory containing this item (which must be persistent; it is not
 //! copied)
-//! \param size - The number of bytes the item takes up
-//! \param copyable - Boolean flag indicating whether this item can be copied / moved into a new block of memory
-//! \param dataType - The data type to indicate for this item
+//! \param [in] size - The number of bytes the item takes up
+//! \param [in] copyable - Boolean flag indicating whether this item can be copied / moved into a new block of memory
+//! \param [in] dataType - The data type to indicate for this item
 
-void listAppendPtr(list *in, void *item, int size, int copyable, int dataType) {
+void listAppendPtr(list *in, void *item, const int size, const int copyable, const int dataType) {
     listItem *ptrnew;
     ptrnew = (listItem *) lt_malloc_incontext(sizeof(listItem), in->memoryContext);
     ptrnew->prev = in->last;
@@ -110,13 +110,12 @@ void listAppendPtr(list *in, void *item, int size, int copyable, int dataType) {
 }
 
 //! listAppendPtrCpy - Append an item to a linked list, copying the block of memory which contains it.
-//! \param in - The linked list to add the item to
-//! \param item - A void pointer to the block of memory containing this item
-//! \param size - The number of bytes the item takes up
-//! \param copyable - Boolean flag indicating whether this item can be copied / moved into a new block of memory
-//! \param dataType - The data type to indicate for this item
+//! \param [in|out] in - The linked list to add the item to
+//! \param [in] item - A void pointer to the block of memory containing this item
+//! \param [in] size - The number of bytes the item takes up
+//! \param [in] dataType - The data type to indicate for this item
 
-void listAppendPtrCpy(list *in, void *item, int size, int dataType) {
+void listAppendPtrCpy(list *in, const void *item, const int size, const int dataType) {
     listItem *ptrnew;
 
     ptrnew = (listItem *) lt_malloc_incontext(sizeof(listItem), in->memoryContext);
@@ -134,40 +133,40 @@ void listAppendPtrCpy(list *in, void *item, int size, int dataType) {
 }
 
 //! listAppendInt - Add an integer value to a linked list
-//! \param in - The linked list to add the item to
-//! \param item - The value to insert
+//! \param [in|out] in - The linked list to add the item to
+//! \param [in] item - The value to insert
 
 void listAppendInt(list *in, int item) {
     listAppendPtrCpy(in, (void *) &item, sizeof(int), DATATYPE_INT);
 }
 
 //! listAppendFloat - Add a double value to a linked list
-//! \param in - The linked list to add the item to
-//! \param item - The value to insert
+//! \param [in|out] in - The linked list to add the item to
+//! \param [in] item - The value to insert
 
 void listAppendFloat(list *in, double item) {
     listAppendPtrCpy(in, (void *) &item, sizeof(double), DATATYPE_FLOAT);
 }
 
 //! listAppendString - Add a string value to a linked list
-//! \param in - The linked list to add the item to
-//! \param item - The character string value to insert
+//! \param [in|out] in - The linked list to add the item to
+//! \param [in] item - The character string value to insert
 
 void listAppendString(list *in, char *item) {
     listAppendPtrCpy(in, (void *) item, (strlen(item) + 1) * sizeof(char), DATATYPE_STRING);
 }
 
 //! listAppendList - Add a List value to a linked list
-//! \param in - The linked list to add the item to
-//! \param item - The value to insert
+//! \param [in|out] in - The linked list to add the item to
+//! \param [in] item - The value to insert
 
 void listAppendList(list *in, list *item) {
     listAppendPtr(in, (void *) item, sizeof(list), 0, DATATYPE_LIST);
 }
 
 //! listAppendDict - Add a Dict value to a linked list
-//! \param in - The linked list to add the item to
-//! \param item - The value to insert
+//! \param [in|out] in - The linked list to add the item to
+//! \param [in] item - The value to insert
 
 void listAppendDict(list *in, dict *item) {
     listAppendPtr(in, (void *) item, sizeof(dict), 0, DATATYPE_DICT);
@@ -175,10 +174,11 @@ void listAppendDict(list *in, dict *item) {
 
 //! listRemovePtr - Remove the first instance of a particular pointer from a linked list, if it is a value
 //! anywhere in the array
-//! \param in - The linked list to update
-//! \return - Zero on success; -1 if the key was not defined
+//! \param [in|out] in - The linked list to update
+//! \param [in] item - The pointer to remove
+//! \return - Zero on success; -1 if the pointer was not found
 
-int listRemovePtr(list *in, void *item) {
+int listRemovePtr(list *in, const void *item) {
     listItem *ptr, *ptrnext;
     if (in == NULL) return -1;
     ptr = in->first;
@@ -213,21 +213,22 @@ int listRemovePtr(list *in, void *item) {
     return -1;
 }
 
-//! dictRemovePtrAll - Remove all instances of a particular pointer from a linked list, if it is a value
+//! listRemovePtrAll - Remove all instances of a particular pointer from a linked list, if it is a value
 //! anywhere in the array
-//! \param in - The linked list to update
-//! \return - Zero on success; -1 if the key was not defined
+//! \param [in|out] in - The linked list to update
+//! \param [in] item - The pointer to remove
 
-void listRemovePtrAll(list *in, void *item) {
+void listRemovePtrAll(list *in, const void *item) {
     while (listRemovePtr(in, item) != -1);
 }
 
 //! listGetItem - Return a pointer to the Nth item in a linked list
-//! \param in - The linked list to query
-//! \return - A pointer to the Nth item
+//! \param [in] in - The linked list to query
+//! \param [in] N - The index of the item to return, counting from zero
+//! \return - A pointer to the Nth item, or NULL if the list has fewer than N+1 items
 
-void *listGetItem(list *in, int N) {
-    listItem *ptr;
+void *listGetItem(const list *in, const int N) {
+    const listItem *ptr;
     int i;
     if (in == NULL) return NULL;
     ptr = in->first;
@@ -237,7 +238,7 @@ void *listGetItem(list *in, int N) {
 }
 
 //! listPop - Return a pointer to the last item in a linked list, and remove it from the list
-//! \param in - The linked list to query
+//! \param [in|out] in - The linked list to query
 //! \return - A pointer to the last item
 
 void *listPop(list *in) {
@@ -255,27 +256,26 @@ void *listPop(list *in) {
 }
 
 //! listLast - Return a pointer to the last item in a linked list
-//! \param in - The linked list to query
+//! \param [in] in - The linked list to query
 //! \return - A pointer to the last item
 
-void *listLast(list *in) {
+void *listLast(const list *in) {
     if (in->last == NULL) return NULL;
     return in->last->data;
 }
 
 //! listIterateInit - Begin iterating over all items in a linked list
-//! \param in - The linked list to iterate over
+//! \param [in] in - The linked list to iterate over
 //! \return - An iterator handle representing the iteration
 
-listIterator *listIterateInit(list *in) {
+listIterator *listIterateInit(const list *in) {
     if (in == NULL) return NULL;
     return in->first;
 }
 
 //! listIterate - Fetch the next entry in an iteration over all items in a linked list
-//! \param in - An iterator handle representing the iteration
-//! \param dataTypeOut - The data type of the next item
-//! \param ptrOut - A pointer to the next item, or NULL if there is no next item
+//! \param [in] in - An iterator handle representing the iteration
+//! \param [out] item - Output pointer set to the next item, or NULL if there is no next item
 //! \return - The updated iterator handle
 
 listIterator *listIterate(listIterator *in, void **item) {
@@ -289,12 +289,12 @@ listIterator *listIterate(listIterator *in, void **item) {
 }
 
 //! listPrint - Produce a string representation of a linked list.
-//! \param in - The linked list to print
-//! \param out - A character buffer into which to render the string representation
-//! \param size - The size of the character buffer <out>.
+//! \param [in] in - The linked list to print
+//! \param [out] out - A character buffer into which to render the string representation
+//! \param [in] size - The size of the character buffer <out>.
 //! \return A pointer to <out>.
 
-char *listPrint(list *in, char *out, int size) {
+char *listPrint(const list *in, char *out, const int size) {
     listIterator *iter;
     int pos, first;
     iter = listIterateInit(in);
@@ -329,4 +329,3 @@ char *listPrint(list *in, char *out, int size) {
     pos += strlen(out + pos);
     return out;
 }
-

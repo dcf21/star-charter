@@ -29,7 +29,7 @@
 #include "vectorGraphics/lineDraw.h"
 #include "vectorGraphics/cairo_page.h"
 
-void plot_grid_lines(chart_config *s, line_drawer *ld);
+void plot_grid_lines(const chart_config *s, line_drawer *ld);
 
 #endif
 

@@ -56,8 +56,8 @@ void (*mem_log)(char *);
 
 
 //! lt_memoryInit - Call this before using any ltMemory, ltList or ltDist functions.
-//! \param mem_error_handler - Function pointer to call in case error messages need to be reported
-//! \param mem_log_handler - Function pointer to call to report logging messages
+//! \param [in] mem_error_handler - Function pointer to call in case error messages need to be reported
+//! \param [in] mem_log_handler - Function pointer to call to report logging messages
 
 void lt_memoryInit(void(*mem_error_handler)(char *), void(*mem_log_handler)(char *)) {
     mem_error = mem_error_handler;
@@ -98,10 +98,10 @@ int lt_descendIntoNewContext() {
 }
 
 //! lt_ascendOutOfContext - Call when the current memory allocation context is finished with and can be freed.
-//! \param context - the number of the allocation context which is to be freed
+//! \param [in] context - the number of the allocation context which is to be freed
 //! \return - the number of the current allocation context after the freeing operation
 
-int lt_ascendOutOfContext(int context) {
+int lt_ascendOutOfContext(const int context) {
     if (lt_mem_context < 0) {
         (*mem_error)("Call to lt_ascendOutOfContext() before call to lt_memoryInit().");
         return -1;
@@ -121,9 +121,9 @@ int lt_ascendOutOfContext(int context) {
 }
 
 //! _lt_setMemContext - PRIVATE FUNCTION to update the current memory allocation context, with any free operation
-//! \param context - the number of the new allocation context
+//! \param [in] context - the number of the new allocation context
 
-void _lt_setMemContext(int context) {
+void _lt_setMemContext(const int context) {
     if ((context < 0) || (context >= PPL_MAX_CONTEXTS)) {
         snprintf(temp_merr_string, 1024, "lt_SetMemContext passed unrecognised context number %d.", context);
         (*mem_error)(temp_merr_string);
@@ -140,9 +140,9 @@ int lt_getMemContext() {
 }
 
 //! lt_freeAll - Free all memory which has been allocated in the specified allocation context, and in deeper levels
-//! \param context - the number of the allocation context which is to be freed
+//! \param [in] context - the number of the allocation context which is to be freed
 
-void lt_freeAll(int context) {
+void lt_freeAll(const int context) {
     static int latch = 0;
 
     if (latch == 1) return; // Prevent recursive calls
@@ -164,9 +164,9 @@ void lt_freeAll(int context) {
 }
 
 //! lt_free - Free all memory which has been allocated in the specified allocation context, but not in deeper levels
-//! \param context - the number of the allocation context which is to be freed
+//! \param [in] context - the number of the allocation context which is to be freed
 
-void lt_free(int context) {
+void lt_free(const int context) {
     static int latch = 0;
 
     if (latch == 1) return; // Prevent recursive calls
@@ -187,14 +187,14 @@ void lt_free(int context) {
 }
 
 //! lt_malloc - Malloc some memory in the present allocation context
-//! \param size - number of bytes required
+//! \param [in] size - number of bytes required
 //! \return - void pointer to the newly allocated memory
 
-void *lt_malloc(int size) {
+void *lt_malloc(const int size) {
     void *out;
 
     if ((lt_mem_context < 0) || (lt_mem_context >= PPL_MAX_CONTEXTS)) {
-        sprintf(temp_merr_string, "lt_malloc() using unrecognised context %d.", lt_mem_context);
+        snprintf(temp_merr_string, 1024, "lt_malloc() using unrecognised context %d.", lt_mem_context);
         (*mem_error)(temp_merr_string);
         return NULL;
     }
@@ -212,11 +212,11 @@ void *lt_malloc(int size) {
 }
 
 //! lt_malloc_incontext - Malloc some memory in the specified allocation context
-//! \param size - number of bytes required
-//! \param context - the allocation context into which to register the block of memory
+//! \param [in] size - number of bytes required
+//! \param [in] context - the allocation context into which to register the block of memory
 //! \return - void pointer to the newly allocated memory
 
-void *lt_malloc_incontext(int size, int context) {
+void *lt_malloc_incontext(const int size, const int context) {
     void *out;
 
     if ((context < 0) || (context >= PPL_MAX_CONTEXTS)) {
@@ -299,11 +299,11 @@ void fastmalloc_close() {
 
 
 //! fastmalloc - Allocate a block of memory
-//! \param context - The allocation context to assign the memory to
-//! \param size - The number of bytes required
+//! \param [in] context - The allocation context to assign the memory to
+//! \param [in] size - The number of bytes required
 //! \return - A void pointer to the new block of memory
 
-void *fastmalloc(int context, int size) {
+void *fastmalloc(const int context, const int size) {
     void *ptr, *out;
 
     _fastmalloc_callcount++;
@@ -372,9 +372,9 @@ void *fastmalloc(int context, int size) {
 }
 
 //! fastmalloc_freeall - Free all memory assigned within an allocation context, and all deeper levels
-//! \param context - The memory allocation context to free
+//! \param [in] context - The memory allocation context to free
 
-void fastmalloc_freeall(int context) {
+void fastmalloc_freeall(const int context) {
     int i;
     void *ptr, *ptr2;
     for (i = context; i < PPL_MAX_CONTEXTS; i++) {
@@ -391,9 +391,9 @@ void fastmalloc_freeall(int context) {
 }
 
 //! fastmalloc_freeall - Free all memory assigned within an allocation context
-//! \param context - The memory allocation context to free
+//! \param [in] context - The memory allocation context to free
 
-void fastmalloc_free(int context) {
+void fastmalloc_free(const int context) {
     void *ptr, *ptr2;
     ptr = _fastmalloc_firstblocklist[context];
     while (ptr != NULL) {

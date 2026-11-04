@@ -33,10 +33,10 @@
 #include "coreUtils/asciiDouble.h"
 
 //! dictInit - Initialise a new associative array.
-//! \param hashSize - The size of the hash table used to look up entries in the array
+//! \param [in] hashSize - The size of the hash table used to look up entries in the array
 //! \return A pointer to the created <dict> item
 
-dict *dictInit(int hashSize) {
+dict *dictInit(const int hashSize) {
     dict *out;
     out = (dict *) lt_malloc(sizeof(dict));
     if (out == NULL) return NULL;
@@ -52,11 +52,11 @@ dict *dictInit(int hashSize) {
 }
 
 //! dictHash - Calculate the integer hash of a string
-//! \param str - The string to hash
-//! \param HashSize - The size of the hash table in the associative array
+//! \param [in] str - The string to hash
+//! \param [in] HashSize - The size of the hash table in the associative array
 //! \return The integer hash
 
-static int dictHash(const char *str, int HashSize) {
+static int dictHash(const char *str, const int HashSize) {
     unsigned int hash = 5381;
     int c;
     while ((c = *str++)) hash = ((hash << 5) + hash) + c;
@@ -65,11 +65,11 @@ static int dictHash(const char *str, int HashSize) {
 
 //! dictCopy - Create a copy of an associative array. New copies of string values are created. Dict and List values are
 //! copied only if deep is true.
-//! \param in - The associative array to copy
-//! \param deep - Flag indicating whether to make a deep copy or a shallow copy
+//! \param [in] in - The associative array to copy
+//! \param [in] deep - Flag indicating whether to make a deep copy or a shallow copy
 //! \return A copy of the associative array
 
-dict *dictCopy(dict *in, int deep) {
+dict *dictCopy(const dict *in, const int deep) {
     int hash;
     dictItem *item, *outitem;
     dict *out;
@@ -110,23 +110,23 @@ dict *dictCopy(dict *in, int deep) {
 }
 
 //! dictLen - Return the number of items stored in an associative array.
-//! \param in - The associative array to query
+//! \param [in] in - The associative array to query
 //! \return The number of items within the array
 
-int dictLen(dict *in) {
+int dictLen(const dict *in) {
     return in->length;
 }
 
 //! dictAppendPtr - Append an item to an associative array, without copying the block of memory which contains it.
-//! \param in - The associative array to add the item to
-//! \param key - The key associated with this item in the associative array
-//! \param item - A void pointer to the block of memory containing this item (which must be persistent; it is not
+//! \param [in|out] in - The associative array to add the item to
+//! \param [in] key - The key associated with this item in the associative array
+//! \param [in] item - A void pointer to the block of memory containing this item (which must be persistent; it is not
 //! copied)
-//! \param size - The number of bytes the item takes up
-//! \param copyable - Boolean flag indicating whether this item can be copied / moved into a new block of memory
-//! \param dataType - The data type to indicate for this item
+//! \param [in] size - The number of bytes the item takes up
+//! \param [in] copyable - Boolean flag indicating whether this item can be copied / moved into a new block of memory
+//! \param [in] dataType - The data type to indicate for this item
 
-void dictAppendPtr(dict *in, char *key, void *item, int size, int copyable, int dataType) {
+void dictAppendPtr(dict *in, const char *key, void *item, const int size, const int copyable, const int dataType) {
     dictItem *ptr = NULL, *ptrnew = NULL, *prev = NULL;
     int cmp = -1, hash;
 
@@ -166,14 +166,13 @@ void dictAppendPtr(dict *in, char *key, void *item, int size, int copyable, int 
 }
 
 //! dictAppendPtrCpy - Append an item to an associative array, copying the block of memory which contains it.
-//! \param in - The associative array to add the item to
-//! \param key - The key associated with this item in the associative array
-//! \param item - A void pointer to the block of memory containing this item
-//! \param size - The number of bytes the item takes up
-//! \param copyable - Boolean flag indicating whether this item can be copied / moved into a new block of memory
-//! \param dataType - The data type to indicate for this item
+//! \param [in|out] in - The associative array to add the item to
+//! \param [in] key - The key associated with this item in the associative array
+//! \param [in] item - A void pointer to the block of memory containing this item
+//! \param [in] size - The number of bytes the item takes up
+//! \param [in] dataType - The data type to indicate for this item
 
-void dictAppendPtrCpy(dict *in, char *key, void *item, int size, int dataType) {
+void dictAppendPtrCpy(dict *in, const char *key, const void *item, const int size, const int dataType) {
     dictItem *ptr = NULL, *ptrnew = NULL, *prev = NULL;
     int cmp = -1, hash;
 
@@ -218,48 +217,48 @@ void dictAppendPtrCpy(dict *in, char *key, void *item, int size, int dataType) {
 }
 
 //! dictAppendInt - Add an integer value to an associative array
-//! \param in - The associative array to add the item to
-//! \param key - The key associated with this item in the associative array
-//! \param item - The value to insert
+//! \param [in|out] in - The associative array to add the item to
+//! \param [in] key - The key associated with this item in the associative array
+//! \param [in] item - The value to insert
 
-void dictAppendInt(dict *in, char *key, int item) {
+void dictAppendInt(dict *in, const char *key, int item) {
     dictAppendPtrCpy(in, key, (void *) &item, sizeof(int), DATATYPE_INT);
 }
 
 //! dictAppendFloat - Add a double value to an associative array
-//! \param in - The associative array to add the item to
-//! \param key - The key associated with this item in the associative array
-//! \param item - The value to insert
+//! \param [in|out] in - The associative array to add the item to
+//! \param [in] key - The key associated with this item in the associative array
+//! \param [in] item - The value to insert
 
-void dictAppendFloat(dict *in, char *key, double item) {
+void dictAppendFloat(dict *in, const char *key, double item) {
     dictAppendPtrCpy(in, key, (void *) &item, sizeof(double), DATATYPE_FLOAT);
 }
 
 //! dictAppendString - Add a string value to an associative array
-//! \param in - The associative array to add the item to
-//! \param key - The key associated with this item in the associative array
-//! \param item - The character string value to insert
+//! \param [in|out] in - The associative array to add the item to
+//! \param [in] key - The key associated with this item in the associative array
+//! \param [in] item - The character string value to insert
 
-void dictAppendString(dict *in, char *key, char *item) {
-    int length = strlen(item);
+void dictAppendString(dict *in, const char *key, char *item) {
+    const int length = strlen(item);
     dictAppendPtrCpy(in, key, (void *) item, (length + 1) * sizeof(char), DATATYPE_STRING);
 }
 
 //! dictAppendList - Add a List value to an associative array
-//! \param in - The associative array to add the item to
-//! \param key - The key associated with this item in the associative array
-//! \param item - The value to insert
+//! \param [in|out] in - The associative array to add the item to
+//! \param [in] key - The key associated with this item in the associative array
+//! \param [in] item - The value to insert
 
-void dictAppendList(dict *in, char *key, list *item) {
+void dictAppendList(dict *in, const char *key, list *item) {
     dictAppendPtr(in, key, (void *) item, sizeof(list), 0, DATATYPE_LIST);
 }
 
 //! dictAppendDict - Add a Dict value to an associative array
-//! \param in - The associative array to add the item to
-//! \param key - The key associated with this item in the associative array
-//! \param item - The value to insert
+//! \param [in|out] in - The associative array to add the item to
+//! \param [in] key - The key associated with this item in the associative array
+//! \param [in] item - The value to insert
 
-void dictAppendDict(dict *in, char *key, dict *item) {
+void dictAppendDict(dict *in, const char *key, dict *item) {
     dictAppendPtr(in, key, (void *) item, sizeof(dict), 0, DATATYPE_DICT);
 }
 
@@ -269,9 +268,9 @@ void dictAppendDict(dict *in, char *key, dict *item) {
 //! \param [out] dataTypeOut - The data type of the item returned
 //! \param [out] ptrOut - A pointer to the value associated with this key. Set to NULL if the key is not defined.
 
-void dictLookup(dict *in, char *key, int *dataTypeOut, void **ptrOut) {
+void dictLookup(const dict *in, const char *key, int *dataTypeOut, void **ptrOut) {
     int hash;
-    dictItem *ptr;
+    const dictItem *ptr;
 
     if (in == NULL) {
         *ptrOut = NULL;
@@ -306,13 +305,13 @@ void dictLookup(dict *in, char *key, int *dataTypeOut, void **ptrOut) {
 }
 
 //! dictContains - Test whether an associative array has a particular key defined.
-//! \param in - The associative array to query
-//! \param key - The key to query
+//! \param [in] in - The associative array to query
+//! \param [in] key - The key to query
 //! \return - Boolean indicating whether this key is defined
 
-int dictContains(dict *in, char *key) {
+int dictContains(const dict *in, const char *key) {
     int hash;
-    dictItem *ptr;
+    const dictItem *ptr;
     if (in == NULL) return 0;
 
     // Check hash table
@@ -331,11 +330,11 @@ int dictContains(dict *in, char *key) {
 }
 
 //! dictRemoveKey - Remove a particular key from an associative array, if it is defined.
-//! \param in - The associative array to update
-//! \param key - The key to remove
+//! \param [in|out] in - The associative array to update
+//! \param [in] key - The key to remove
 //! \return - Zero on success; -1 if the key was not defined
 
-int dictRemoveKey(dict *in, char *key) {
+int dictRemoveKey(dict *in, const char *key) {
     int hash;
     dictItem *ptr;
 
@@ -364,10 +363,11 @@ int dictRemoveKey(dict *in, char *key) {
 
 //! dictRemovePtr - Remove the first instance of a particular pointer from an associative array, if it is a value
 //! anywhere in the array
-//! \param in - The associative array to update
-//! \return - Zero on success; -1 if the key was not defined
+//! \param [in|out] in - The associative array to update
+//! \param [in] item - The pointer to remove
+//! \return - Zero on success; -1 if the pointer was not found
 
-int dictRemovePtr(dict *in, void *item) {
+int dictRemovePtr(dict *in, const void *item) {
     dictItem *ptr;
     if (in == NULL) return -1;
     ptr = in->first;
@@ -382,8 +382,8 @@ int dictRemovePtr(dict *in, void *item) {
 }
 
 //! _dictRemoveEngine - Internal method to remove an item from an associative array
-//! \param in - The associative array to update
-//! \param ptr - The pointer to remove
+//! \param [in|out] in - The associative array to update
+//! \param [in|out] ptr - The pointer to remove
 
 void _dictRemoveEngine(dict *in, dictItem *ptr) {
     int hash;
@@ -442,26 +442,26 @@ void _dictRemoveEngine(dict *in, dictItem *ptr) {
 
 //! dictRemovePtrAll - Remove all instances of a particular pointer from an associative array, if it is a value
 //! anywhere in the array
-//! \param in - The associative array to update
-//! \return - Zero on success; -1 if the key was not defined
+//! \param [in|out] in - The associative array to update
+//! \param [in] item - The pointer to remove
 
-void dictRemovePtrAll(dict *in, void *item) {
+void dictRemovePtrAll(dict *in, const void *item) {
     while (dictRemovePtr(in, item) != -1);
 }
 
 //! dictIterateInit - Begin iterating over all items in an associative array
-//! \param in - The associative array to iterate over
+//! \param [in] in - The associative array to iterate over
 //! \return - An iterator handle representing the iteration
 
-dictIterator *dictIterateInit(dict *in) {
+dictIterator *dictIterateInit(const dict *in) {
     if (in == NULL) return NULL;
     return in->first;
 }
 
 //! dictIterate - Fetch the next entry in an iteration over all items in an associative array
-//! \param in - An iterator handle representing the iteration
-//! \param dataTypeOut - The data type of the next item
-//! \param ptrOut - A pointer to the next item, or NULL if there is no next item
+//! \param [in] in - An iterator handle representing the iteration
+//! \param [out] dataTypeOut - The data type of the next item
+//! \param [out] ptrOut - A pointer to the next item, or NULL if there is no next item
 //! \return - The updated iterator handle
 
 dictIterator *dictIterate(dictIterator *in, int *dataTypeOut, void **ptrOut) {
@@ -476,12 +476,12 @@ dictIterator *dictIterate(dictIterator *in, int *dataTypeOut, void **ptrOut) {
 }
 
 //! dictPrint - Produce a string representation of an associative array.
-//! \param in - The associative array to print
-//! \param out - A character buffer into which to render the string representation
-//! \param size - The size of the character buffer <out>.
+//! \param [in] in - The associative array to print
+//! \param [out] out - A character buffer into which to render the string representation
+//! \param [in] size - The size of the character buffer <out>.
 //! \return A pointer to <out>.
 
-char *dictPrint(dict *in, char *out, int size) {
+char *dictPrint(const dict *in, char *out, const int size) {
     dictIterator *iter;
     int pos, first;
     iter = dictIterateInit(in);

@@ -31,21 +31,20 @@
 //! \param [in] grayscale Boolean flag indicating whether this image is greyscale (true) or full RGB (false)
 //! \return Zero on success
 
-int image_put(char *frOut, image_ptr image, int grayscale) {
+int image_put(const char *output_filename, const image_ptr image, const int grayscale) {
     int code = 0;
 
     const int width = image.xsize;
     const int height = image.ysize;
 
-    FILE *fp;
     png_structp png_ptr;
     png_infop info_ptr = NULL;
     png_bytep row = NULL;
 
     // Open file for writing (binary mode)
-    fp = fopen(frOut, "wb");
+    FILE *const fp = fopen(output_filename, "wb");
     if (fp == NULL) {
-        fprintf(stderr, "Could not open file %s for writing\n", frOut);
+        fprintf(stderr, "Could not open file %s for writing\n", output_filename);
         code = 1;
         goto finalise;
     }
@@ -85,7 +84,8 @@ int image_put(char *frOut, image_ptr image, int grayscale) {
     png_text title_text;
     title_text.compression = PNG_TEXT_COMPRESSION_NONE;
     title_text.key = "Title";
-    title_text.text = frOut;
+    title_text.text = (char *) output_filename;
+    // libpng's png_text is not const-qualified, but png_set_text copies the string
     png_set_text(png_ptr, info_ptr, &title_text, 1);
 
     png_write_info(png_ptr, info_ptr);
@@ -94,12 +94,10 @@ int image_put(char *frOut, image_ptr image, int grayscale) {
     row = (png_bytep) malloc(3 * width * sizeof(png_byte));
 
     // Write image data
-    int x, y;
     int p = 0;
-    for (y = 0; y < height; y++) {
-        for (x = 0; x < width; x++) {
-            if (grayscale) { row[x] = image.data_red[p]; }
-            else {
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            if (grayscale) { row[x] = image.data_red[p]; } else {
                 row[x * 3 + 0] = image.data_red[p];
                 row[x * 3 + 1] = image.data_grn[p];
                 row[x * 3 + 2] = image.data_blu[p];
@@ -111,7 +109,7 @@ int image_put(char *frOut, image_ptr image, int grayscale) {
 
     // End write
     png_write_end(png_ptr, NULL);
-    finalise:
+finalise:
     if (fp != NULL) fclose(fp);
     if (info_ptr != NULL) png_free_data(png_ptr, info_ptr, PNG_FREE_ALL, -1);
     if (png_ptr != NULL) png_destroy_write_struct(&png_ptr, (png_infopp) NULL);

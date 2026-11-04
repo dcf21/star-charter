@@ -265,7 +265,7 @@ void magnitudeEstimate(const int body_id,
         }
 
         // Use the set of orbital elements with the greatest weight.
-        orbitalElements *best_elements = (weight_0 > 0) ? (&orbital_elements_0) : (&orbital_elements_1);
+        const orbitalElements *best_elements = (weight_0 > 0) ? (&orbital_elements_0) : (&orbital_elements_1);
 
         if (!fail) {
             // Absolute magnitude of asteroid is expressed at 1 AU
@@ -390,18 +390,17 @@ void magnitudeEstimate(const int body_id,
 #define RADIUS_EARTH_EQUATOR 6378137. /* metres */
 #define RADIUS_EARTH_POLE    6356752.314245 /* metres */
 
-/**
- * earthTopocentricPositionICRF - Return the 3D position of a point on the Earth's surface, in ICRF coordinates,
- * relative to the solar system barycentre (the origin and coordinate system used by DE4xx).
- * @param out [out] - A three-component Cartesian vector.
- * @param lat [in] - Latitude, degrees
- * @param lng [in] - Longitude, degrees
- * @param radius_in_earth_radii [in] - The radial position, in Earth radii, of the location to query. Set to 1 for
- * Earth's surface.
- * @param pos_earth [in] - The 3D position of the centre of the Earth at the epoch, as quoted by DE4xx
- * @param epoch [in] - The Julian Day number when the calculation is to be performed
- * @param sidereal_time [in] - Sidereal time in degrees
- */
+//! earthTopocentricPositionICRF - Return the 3D position of a point on the Earth's surface, in ICRF coordinates,
+//! relative to the solar system barycentre (the origin and coordinate system used by DE4xx).
+//! @param [out] out - A three-component Cartesian vector.
+//! @param [in] lat - Latitude, degrees
+//! @param [in] lng - Longitude, degrees
+//! @param [in] radius_in_earth_radii - The radial position, in Earth radii, of the location to query. Set to 1 for
+//! Earth's surface.
+//! @param [in] pos_earth - The 3D position of the centre of the Earth at the epoch, as quoted by DE4xx
+//! @param [in] epoch - The Julian Day number when the calculation is to be performed
+//! @param [in] sidereal_time - Sidereal time in degrees
+
 void earthTopocentricPositionICRF(double *out, const double lat, const double lng, const double radius_in_earth_radii,
                                   const double *pos_earth, const double epoch, const double sidereal_time) {
 

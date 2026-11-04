@@ -19,6 +19,8 @@
 // along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
+// Functions for memory management
+
 #ifndef LT_MEMORY_H
 #define LT_MEMORY_H 1
 

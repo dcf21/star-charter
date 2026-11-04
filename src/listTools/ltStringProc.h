@@ -19,12 +19,14 @@
 // along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
+// list-based string processing functions
+
 #ifndef LT_STRINGPROC_H
 #define LT_STRINGPROC_H 1
 
 #include "ltList.h"
 
-list *strSplit(char *in);
+list *strSplit(const char *in);
 
 #endif
 

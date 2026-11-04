@@ -39,7 +39,7 @@
 //! replace_at_with_space - Copy the input string into a static buffer. Search the input string for @ characters, and
 //! replace these with spaces. Useful as constellations are stored in text file with white-space separated columns, so
 //! spaces in constellation names are encoded as @ signs.
-//! \param in - The input string
+//! \param [in] in - The input string
 //! \return - Pointer to a static character buffer with the processed copy of the string.
 
 static char *replace_at_with_space(const char *in) {
@@ -54,7 +54,7 @@ static char *replace_at_with_space(const char *in) {
 }
 
 //! string_capitalise - Replace lowercase letters with uppercase equivalents
-//! \param in - The input string
+//! \param [in] in - The input string
 //! \return - Pointer to a static character buffer with the processed copy of the string.
 static char *string_capitalise(const unsigned char *in) {
     int i, j;
@@ -77,10 +77,10 @@ static char *string_capitalise(const unsigned char *in) {
 }
 
 //! plot_constellation_boundaries - Draw lines around the boundaries of the constellations.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param ld - A <line_drawer> structure used to draw lines on a cairo surface.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] ld - A <line_drawer> structure used to draw lines on a cairo surface.
 
-void plot_constellation_boundaries(chart_config *s, line_drawer *ld) {
+void plot_constellation_boundaries(const chart_config *s, line_drawer *ld) {
     FILE *file;
     double x_first = 0, y_first = 0;
     char line[FNAME_LENGTH], *scan, constellation[6] = "@@@@";
@@ -115,7 +115,7 @@ void plot_constellation_boundaries(chart_config *s, line_drawer *ld) {
             continue;
         }
 
-        plane_project(&x, &y, s, ra * M_PI / 12, dec * M_PI / 180, 0);
+        plane_project(&x, &y, s, ra * M_PI / 12, dec * M_PI / 180, epoch_j2000, 0);
 
         if (s->zodiacal_only && (strncmp(line + 23, "AQR ", 4) != 0) && (strncmp(line + 23, "ARI ", 4) != 0) &&
             (strncmp(line + 23, "LEO ", 4) != 0) && (strncmp(line + 23, "CNC ", 4) != 0) &&
@@ -163,10 +163,10 @@ void plot_constellation_boundaries(chart_config *s, line_drawer *ld) {
 }
 
 //! plot_constellation_sticks - Draw stick figures to represent the constellations.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param ld - A <line_drawer> structure used to draw lines on a cairo surface.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] ld - A <line_drawer> structure used to draw lines on a cairo surface.
 
-void plot_constellation_sticks(chart_config *s, line_drawer *ld) {
+void plot_constellation_sticks(const chart_config *s, line_drawer *ld) {
     FILE *file;
     char line[FNAME_LENGTH];
 
@@ -231,8 +231,8 @@ void plot_constellation_sticks(chart_config *s, line_drawer *ld) {
         dec1 = get_float(scan, NULL);
 
         // Project ends of the line into canvas coordinates
-        plane_project(&x0, &y0, s, ra0 * M_PI / 180, dec0 * M_PI / 180, s->constellation_show_below_horizon);
-        plane_project(&x1, &y1, s, ra1 * M_PI / 180, dec1 * M_PI / 180, s->constellation_show_below_horizon);
+        plane_project(&x0, &y0, s, ra0 * M_PI / 180, dec0 * M_PI / 180, epoch_j2000, s->constellation_show_below_horizon);
+        plane_project(&x1, &y1, s, ra1 * M_PI / 180, dec1 * M_PI / 180, epoch_j2000, s->constellation_show_below_horizon);
 
         // Draw line
         ld_pen_up(ld, GSL_NAN, GSL_NAN, NULL, 1);
@@ -246,8 +246,8 @@ void plot_constellation_sticks(chart_config *s, line_drawer *ld) {
 }
 
 //! plot_constellation_names - Write the names of the constellations on the star chart.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param page - A <cairo_page> structure defining the cairo drawing context.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] page - A <cairo_page> structure defining the cairo drawing context.
 
 void plot_constellation_names(chart_config *s, cairo_page *page) {
     FILE *file;
@@ -287,12 +287,12 @@ void plot_constellation_names(chart_config *s, cairo_page *page) {
             scan = next_word(scan);
             dec = get_float(scan, NULL);
             scan = next_word(scan);
-            plane_project(&x, &y, s, ra * M_PI / 12, dec * M_PI / 180, 0);
+            plane_project(&x, &y, s, ra * M_PI / 12, dec * M_PI / 180, epoch_j2000, 0);
             if ((x < s->x_min) || (x > s->x_max) || (y < s->y_min) || (y > s->y_max)) {
                 continue;
             }
 
-            char *label = replace_at_with_space(name);
+            const char *label = replace_at_with_space(name);
 
             if (s->constellations_capitalise) label = string_capitalise((unsigned char *) label);
 
@@ -307,7 +307,7 @@ void plot_constellation_names(chart_config *s, cairo_page *page) {
                                &(label_position){x, y, 0, 0, 0, 0, 0},
                                1, 0, s->constellations_label_shadow,
                                1.4 * s->constellations_label_size * s->label_font_size_scaling,
-                               0, 1, 0, -1);
+                               0, 1, 0, 0, 1, 1);
 
             if (show_all_label_positions) {
                 continue;

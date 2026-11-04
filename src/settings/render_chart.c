@@ -50,7 +50,7 @@
 #include "vectorGraphics/label_arranger.h"
 
 //! render_chart - Main entry point to render a single star chart
-//! \param s - The configuration for the star chart to be rendered
+//! \param [in|out] s - The configuration for the star chart to be rendered
 
 void render_chart(chart_config *s) {
     cairo_page page;
@@ -65,7 +65,7 @@ void render_chart(chart_config *s) {
     const int total_ephemeris_points = ephemerides_fetch(
         &s->ephemeris_data, &s->ephemeris_data_sorted,
         s->ephemeris_final_count, &s->ephemeris_definitions, s->ephemeris_resolution,
-        s->ephemeris_coords, s->julian_date,
+        s->ephemeris_coords, s->julian_date_tt,
         s->solar_system_topocentric_correction, s->horizon_latitude, s->horizon_longitude);
 
     // Automatically scale plot to contain all the computed ephemeris tracks
@@ -82,12 +82,12 @@ void render_chart(chart_config *s) {
 
     // If we're showing the positions of solar system objects, fetch those positions now
     if (s->show_solar_system) {
-        solar_system_write_ephemeris_definitions(&s->solar_system_ids, s->julian_date, s->solar_system_final_count,
+        solar_system_write_ephemeris_definitions(&s->solar_system_ids, s->julian_date_tt, s->solar_system_final_count,
                                                  &s->solar_system_ephemeris_definitions);
         ephemerides_fetch(&s->solar_system_ephemeris_data, &s->solar_system_ephemeris_data_sorted,
                           s->solar_system_final_count,
                           &s->solar_system_ephemeris_definitions, s->ephemeris_resolution,
-                          s->ephemeris_coords, s->julian_date,
+                          s->ephemeris_coords, s->julian_date_tt,
                           s->solar_system_topocentric_correction, s->horizon_latitude, s->horizon_longitude);
     }
 
@@ -150,11 +150,19 @@ void render_chart(chart_config *s) {
         plot_deep_sky_objects(s, &page, s->messier_only);
     }
 
-    // Draw constellation boundaries
-    if (s->constellation_boundaries) plot_constellation_boundaries(s, &ld);
+    // Draw constellation boundaries, adding them to the label collision map so labels avoid them
+    if (s->constellation_boundaries) {
+        ld_label_exclusion(&ld, &page);
+        plot_constellation_boundaries(s, &ld);
+        ld_label_exclusion(&ld, NULL);
+    }
 
-    // Draw stick figures to represent the constellations
-    if (s->constellation_sticks) plot_constellation_sticks(s, &ld);
+    // Draw stick figures to represent the constellations, adding them to the label collision map so labels avoid them
+    if (s->constellation_sticks) {
+        ld_label_exclusion(&ld, &page);
+        plot_constellation_sticks(s, &ld);
+        ld_label_exclusion(&ld, NULL);
+    }
 
     // If we're labelling meteor shower radiants, do so now
     if (s->meteor_radiants_final_count > 0) plot_meteor_showers(s, &page);
@@ -168,15 +176,18 @@ void render_chart(chart_config *s) {
     // Write the names of the constellations
     if (s->constellation_names) plot_constellation_names(s, &page);
 
-    // If we're plotting ephemerides for solar system objects, draw these now
+    // If we're plotting ephemerides for solar system objects, draw these now, adding their tracks to the label
+    // collision map so labels avoid them
+    ld_label_exclusion(&ld, &page);
     for (int render_index = 0; render_index < s->ephemeris_final_count; render_index++) {
         const int i = s->ephemeris_data_sorted[render_index].index;
         if (s->output_multiple_pages) move_to_next_page(s);
         plot_ephemeris(s, &ld, &page, i);
     }
+    ld_label_exclusion(&ld, NULL);
 
     // If we're showing the positions of solar system objects, draw these now
-    if (s->show_solar_system) {
+    if (s->show_solar_system && (!s->show_sun_in_front_of_ground) && (!s->show_planets_in_front_of_ground)) {
         if (s->output_multiple_pages) move_to_next_page(s);
         plot_solar_system(s, &page);
     }
@@ -189,6 +200,12 @@ void render_chart(chart_config *s) {
     if (s->horizon_graphics_count > 0) {
         if (s->output_multiple_pages) move_to_next_page(s);
         plot_horizon_graphic(s, &page);
+        if (s->output_multiple_pages) move_to_next_page(s);
+    }
+
+    // If we're showing the positions of solar system objects, draw these now
+    if (s->show_solar_system && (s->show_sun_in_front_of_ground || s->show_planets_in_front_of_ground)) {
+        plot_solar_system(s, &page);
         if (s->output_multiple_pages) move_to_next_page(s);
     }
 

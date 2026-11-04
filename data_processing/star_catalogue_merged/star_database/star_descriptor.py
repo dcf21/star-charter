@@ -31,7 +31,7 @@ import sqlite3
 
 from contextlib import closing
 from math import acos, cos, isfinite, pi, sin
-from typing import Dict, Final, Iterator, List, Optional, Tuple, Union
+from typing import Any, Dict, Final, Iterator, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -53,7 +53,12 @@ class StarDescriptor:
     A data structure used for storing data about an individual star
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
+        """
+        Create a new, empty star descriptor, with all fields set to None.
+        :return:
+            None
+        """
         self.id: Optional[int] = None
         self.db_path: Optional[str] = None
         self.child_of: Optional[int] = None
@@ -98,6 +103,12 @@ class StarDescriptor:
         self.names_edr3_id: Optional[str] = None
 
     def __str__(self) -> str:
+        """
+        Render a string representation of this star, listing its ID and catalogue names.
+
+        :return:
+            String representation of this star.
+        """
         info: List[str] = ["ID {}".format(self.id)]
         info.extend(self.all_catalogue_names())
         if self.child_of is not None and self.child_of > 0:
@@ -107,9 +118,24 @@ class StarDescriptor:
         return "<<{}>>".format("; ".join(info))
 
     def __repr__(self) -> str:
+        """
+        Render a string representation of this star, listing its ID and catalogue names.
+
+        :return:
+            String representation of this star.
+        """
         return str(self)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
+        """
+        Test whether this star descriptor refers to the same star as another. If this star has a database ID, then
+        the database IDs are compared; otherwise the lists of catalogue names are compared.
+
+        :param other:
+            The object to compare this star against.
+        :return:
+            True if <other> is a StarDescriptor describing the same star.
+        """
         if not isinstance(other, StarDescriptor):
             return False
         if self.id is not None:
@@ -119,6 +145,9 @@ class StarDescriptor:
     def emit_debugging(self) -> bool:
         """
         Check whether verbose debugging has been requested for this star.
+
+        :return:
+            Boolean flag indicating whether verbose debugging is requested.
         """
 
         if debug_all_targets:
@@ -139,6 +168,8 @@ class StarDescriptor:
 
         :param copy_id:
             If True, we duplicate the ID of the original star. If False, the duplicate has no ID assigned.
+        :return:
+            The duplicate star descriptor.
         """
 
         output: StarDescriptor = StarDescriptor()
@@ -189,6 +220,15 @@ class StarDescriptor:
         return output
 
     def adopt_id_from(self, old_star: "StarDescriptor") -> "StarDescriptor":
+        """
+        Copy the database ID, and the multiple-star-system parent/child relationships, from another star descriptor
+        into this one.
+
+        :param old_star:
+            The star descriptor whose ID we should adopt.
+        :return:
+            This star descriptor.
+        """
         self.id = old_star.id
         self.db_path = old_star.db_path
         self.child_of = old_star.child_of
@@ -196,7 +236,17 @@ class StarDescriptor:
         self.immutable = old_star.immutable
         return self
 
-    def set_catalogue_name(self, catalogue: str, name) -> "StarDescriptor":
+    def set_catalogue_name(self, catalogue: str, name: Optional[Union[int, str]]) -> "StarDescriptor":
+        """
+        Set this star's designation in a particular catalogue.
+
+        :param catalogue:
+            The catalogue to set the designation for: one of 'edr3', 'tyc', 'hip', 'hd', 'nsv' or 'bs'.
+        :param name:
+            The star's designation in the catalogue (a string for 'edr3' and 'tyc'; otherwise an integer).
+        :return:
+            This star descriptor.
+        """
         if catalogue == 'edr3':
             self.names_edr3_id = name
         elif catalogue == 'tyc':
@@ -214,7 +264,15 @@ class StarDescriptor:
 
         return self
 
-    def get_catalogue_name(self, catalogue: str):
+    def get_catalogue_name(self, catalogue: str) -> Optional[Union[int, str]]:
+        """
+        Get this star's designation in a particular catalogue.
+
+        :param catalogue:
+            The catalogue to get the designation from: one of 'edr3', 'tyc', 'hip', 'hd', 'nsv' or 'bs'.
+        :return:
+            The star's designation in the catalogue (a string for 'edr3' and 'tyc'; otherwise an integer), or None.
+        """
         if catalogue == 'edr3':
             return self.names_edr3_id
         elif catalogue == 'tyc':
@@ -233,6 +291,9 @@ class StarDescriptor:
     def delete_catalogue_entries(self) -> "StarDescriptor":
         """
         Delete all catalogue entries for a star.
+
+        :return:
+            This star descriptor (self), to allow method calls to be chained.
         """
 
         self.names_edr3_id = None
@@ -254,6 +315,8 @@ class StarDescriptor:
             Data structure containing the new data to merge.
         :param overwrite_id:
             If True, we take the ID of <new_star>. If False, we retain our existing ID.
+        :return:
+            None
         """
 
         if overwrite_id:
@@ -352,6 +415,9 @@ class StarDescriptor:
     def has_valid_catalogue_id(self) -> bool:
         """
         Check whether this star has any valid catalogue IDs
+
+        :return:
+            True if this star has a BS, HD, HIP, Tycho or Gaia EDR3 catalogue ID.
         """
 
         return (bool(self.names_bs_num) or bool(self.names_hd_num) or
@@ -520,8 +586,8 @@ class StarDescriptor:
 
     def reference_magnitude(self) -> Optional[float]:
         """
-        Calculate a reference (V-band) magnitude for a star. If the star has a V-band magnitude, then use that. Otherwise,
-        estimate a V-band magnitude from Gaia photometry.
+        Calculate a reference (V-band) magnitude for a star. If the star has a V-band magnitude, then use that.
+        Otherwise, estimate a V-band magnitude from Gaia photometry.
 
         :return:
             V-band magnitude
@@ -542,6 +608,9 @@ class StarDescriptor:
 def debugging_active() -> bool:
     """
     Return a boolean flag indicating whether any targets are being debugged.
+
+    :return:
+        Boolean flag indicating whether any targets are being debugged.
     """
     return debug_all_targets or (len(debug_targets) > 0)
 
@@ -549,6 +618,11 @@ def debugging_active() -> bool:
 def emit_debugging(star_list: List[StarDescriptor]) -> bool:
     """
     Check whether verbose debugging has been requested for any of a list of stars.
+
+    :param star_list:
+        The list of stars to check.
+    :return:
+        Boolean flag indicating whether verbose debugging is requested for any of the stars.
     """
 
     if len(debug_targets) == 0:
@@ -568,7 +642,7 @@ class StarList:
     """
 
     def __init__(self, magnitude_limit: Optional[float] = None, require_unique_ids: bool = True,
-                 db_path: Optional[str] = None, read_only: bool = False):
+                 db_path: Optional[str] = None, read_only: bool = False) -> None:
         """
         A class which wraps a list of stars, stored in an SQLite3 database.
 
@@ -580,6 +654,8 @@ class StarList:
             Optional path to SQLite3 database. If None, then a temporary directory is used.
         :param read_only:
             Boolean flag indicating whether to open the star list database in read-only mode.
+        :return:
+            None
         """
 
         # Store the requested magnitude cut-off for this catalogue
@@ -600,19 +676,59 @@ class StarList:
         """
         return len(self.star_db)
 
-    def lookup_by_hd_num(self, hd_num: int):
+    def lookup_by_hd_num(self, hd_num: int) -> List[StarDescriptor]:
+        """
+        Look up all the stars with a particular HD number.
+
+        :param hd_num:
+            The HD number to search for.
+        :return:
+            List of matching stars.
+        """
         return list(self.star_db.search(hd_num=hd_num))
 
-    def lookup_by_bs_num(self, bs_num: int):
+    def lookup_by_bs_num(self, bs_num: int) -> List[StarDescriptor]:
+        """
+        Look up all the stars with a particular Bright Star number.
+
+        :param bs_num:
+            The Bright Star number to search for.
+        :return:
+            List of matching stars.
+        """
         return list(self.star_db.search(bs_num=bs_num))
 
-    def lookup_by_hip_num(self, hip_num: int):
+    def lookup_by_hip_num(self, hip_num: int) -> List[StarDescriptor]:
+        """
+        Look up all the stars with a particular Hipparcos number.
+
+        :param hip_num:
+            The Hipparcos number to search for.
+        :return:
+            List of matching stars.
+        """
         return list(self.star_db.search(hip_num=hip_num))
 
-    def lookup_by_tycho_id(self, tycho_id: str):
+    def lookup_by_tycho_id(self, tycho_id: str) -> List[StarDescriptor]:
+        """
+        Look up all the stars with a particular Tycho ID.
+
+        :param tycho_id:
+            The Tycho ID to search for.
+        :return:
+            List of matching stars.
+        """
         return list(self.star_db.search(tycho_id=tycho_id))
 
-    def lookup_by_edr3_id(self, edr3_id: str):
+    def lookup_by_edr3_id(self, edr3_id: str) -> List[StarDescriptor]:
+        """
+        Look up all the stars with a particular Gaia EDR3 ID.
+
+        :param edr3_id:
+            The Gaia EDR3 ID to search for.
+        :return:
+            List of matching stars.
+        """
         return list(self.star_db.search(edr3_id=edr3_id))
 
     def count_stars_with_bayer_letters(self) -> int:
@@ -773,6 +889,8 @@ class StarList:
                 The name of the catalogue which produced this matching star.
             :param match_list:
                 The matching star record; the total number of stars in <new_catalogue> with a matching catalogue ID.
+            :return:
+                None
             """
             match: StarDescriptor
             sibling_count: int
@@ -897,7 +1015,7 @@ CREATE INDEX stars_9 ON stars (decl);
 """
 
     def __init__(self, require_unique_ids: bool = True, db_path: Optional[str] = None, clean: bool = True,
-                 read_only: bool = False):
+                 read_only: bool = False) -> None:
         """
         A class which wraps an SQLite3 database containing a catalogue of stars.
 
@@ -909,10 +1027,22 @@ CREATE INDEX stars_9 ON stars (decl);
             Boolean flag indicating whether to ensure the database is clean before starting.
         :param read_only:
             Boolean flag indicating whether to open the database in read-only mode.
+        :return:
+            None
         """
 
         # Return results as an associative array
-        def dict_factory(cursor, row):
+        def dict_factory(cursor: sqlite3.Cursor, row: Sequence[Any]) -> Dict[str, Any]:
+            """
+            SQLite3 row factory which returns each row as a dictionary, indexed by column name.
+
+            :param cursor:
+                The SQLite3 cursor which produced the row.
+            :param row:
+                The row of values returned by the database.
+            :return:
+                Dictionary of column values, indexed by column name.
+            """
             d = {}
             for idx, col in enumerate(cursor.description):
                 d[col[0]] = row[idx]
@@ -943,10 +1073,21 @@ CREATE INDEX stars_9 ON stars (decl);
         if not db_already_exists:
             self.c.executescript(self.schema.format(unique="UNIQUE" if require_unique_ids else ""))
 
-    def commit(self):
+    def commit(self) -> None:
+        """
+        Commit any pending changes to the SQLite3 database.
+
+        :return:
+            None
+        """
         self.db.commit()
 
-    def __del__(self):
+    def __del__(self) -> None:
+        """
+        Destructor: commit pending changes, close the database, and clean up any temporary directory.
+        :return:
+            None
+        """
         self.db.commit()
         self.db.close()
 
@@ -1016,6 +1157,11 @@ CREATE INDEX stars_9 ON stars (decl);
     def add_star(self, s: StarDescriptor) -> None:
         """
         Add a star to the SQLite3 database.
+
+        :param s:
+            The star to add.
+        :return:
+            None
         """
 
         if s.db_path == self.db_path:
@@ -1061,6 +1207,11 @@ INSERT INTO stars (
     def update_star(self, s: StarDescriptor) -> None:
         """
         Update a star's record in the SQLite3 database.
+
+        :param s:
+            The star to update.
+        :return:
+            None
         """
 
         assert s.db_path == self.db_path, "Attempting to update a star from a different database"
@@ -1104,6 +1255,11 @@ WHERE
     def delete_star(self, s: StarDescriptor) -> None:
         """
         Delete a star's record in the SQLite3 database.
+
+        :param s:
+            The star to delete.
+        :return:
+            None
         """
 
         assert s.db_path == self.db_path, "Attempting to delete a star from a different database"
@@ -1122,7 +1278,8 @@ WHERE
             logging.info("DELETE {}".format(str(s)))
 
     def search_by_position(self, ra: float, decl: float, mag: float,
-                           position_tolerance: float = 1 / 60. / 60., mag_tolerance: float = 0.1):
+                           position_tolerance: float = 1 / 60. / 60.,
+                           mag_tolerance: float = 0.1) -> Iterator[StarDescriptor]:
         """
         Search for stars in the SQLite3 database by position and magnitude.
 
@@ -1135,7 +1292,9 @@ WHERE
         :param position_tolerance:
             The search radius around the specified position (degrees).
         :param mag_tolerance:
-            The allowed difference is magnitude.
+            The allowed difference in magnitude.
+        :return:
+            Iterator over matching StarDescriptor objects, in order of increasing angular distance.
         """
 
         # Run query
@@ -1270,6 +1429,14 @@ WHERE ({}) ORDER BY {};
                 yield output
 
     def build_star_from_sql_row(self, row: dict) -> StarDescriptor:
+        """
+        Build a StarDescriptor object from a row returned from the <stars> table in the SQLite3 database.
+
+        :param row:
+            Dictionary of column values returned by the database.
+        :return:
+            StarDescriptor object.
+        """
         output: StarDescriptor = StarDescriptor()
         output.id = row['id']
         output.db_path = self.db_path

@@ -1,7 +1,7 @@
 # Configuration options for a dark-background colour scheme
 #
 # -------------------------------------------------
-# Copyright 2015-2025 Dominic Ford
+# Copyright 2015-2026 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -35,8 +35,9 @@ grid_col=0.3,0.3,0.3
 equator_col=0.65,0,0.65
 galactic_plane_col=0,0.5,0.25
 ecliptic_col=0.8,0.65,0
-ephemeris_col=0,0.9,0
-ephemeris_label_col=0,0.9,0
+ephemeris_col=1,1,0.7
+ephemeris_label_col=1,1,0.7
+ephemeris_arrow_col=1,1,0.7
 horizon_cardinal_points_marker_col=1,1,0.7
 horizon_cardinal_points_labels_col=1,1,0.7
 horizon_cardinal_points_marker_elevate=1

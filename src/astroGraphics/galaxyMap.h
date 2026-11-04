@@ -29,7 +29,7 @@
 #include "vectorGraphics/lineDraw.h"
 #include "vectorGraphics/cairo_page.h"
 
-void plot_galaxy_map(chart_config *s);
+void plot_galaxy_map(const chart_config *s);
 
 #endif
 

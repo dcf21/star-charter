@@ -37,7 +37,7 @@
 #include "mathsTools/sphericalTrig.h"
 
 //! default_config - Populate a chart configuration data structure with a set of default configuration values
-//! \param i - The data structure to be populated
+//! \param [out] i - The data structure to be populated
 
 void default_config(chart_config *i) {
     i->language = SW_LANG_ENGLISH;
@@ -70,8 +70,10 @@ void default_config(chart_config *i) {
     i->horizon_graphics_count = 0;
     i->julian_date = 2451544.5;
     i->time_standard = SW_TIME_STANDARD_UTC;
-    i->ra_dec_epoch = 2451545.0;
+    i->ra_dec_epoch = epoch_j2000;
     i->show_solar_system = 0;
+    i->show_sun_in_front_of_ground = 1;
+    i->show_planets_in_front_of_ground = 0;
     strcpy(i->solar_system_labels[0], "Mercury");
     strcpy(i->solar_system_labels[1], "Venus");
     strcpy(i->solar_system_labels[2], "Mars");
@@ -79,6 +81,8 @@ void default_config(chart_config *i) {
     strcpy(i->solar_system_labels[4], "Saturn");
     strcpy(i->solar_system_labels[5], "Uranus");
     strcpy(i->solar_system_labels[6], "Neptune");
+    strcpy(i->solar_system_labels[7], "Sun");
+    strcpy(i->solar_system_labels[8], "Moon");
     strcpy(i->solar_system_ids[0], "P1");
     strcpy(i->solar_system_ids[1], "P2");
     strcpy(i->solar_system_ids[2], "P4");
@@ -86,7 +90,9 @@ void default_config(chart_config *i) {
     strcpy(i->solar_system_ids[4], "P6");
     strcpy(i->solar_system_ids[5], "P7");
     strcpy(i->solar_system_ids[6], "P8");
-    i->solar_system_default_count = 7;
+    strcpy(i->solar_system_ids[7], "SUN");
+    strcpy(i->solar_system_ids[8], "MOON");
+    i->solar_system_default_count = 9;
     i->solar_system_ids_custom_count = 0;
     i->solar_system_labels_custom_count = 0;
     i->solar_system_final_count = 0;
@@ -146,6 +152,7 @@ void default_config(chart_config *i) {
     i->must_label_brighter_than = -10;
     i->must_label_objects_length = 0;
     i->must_not_label_objects_length = 0;
+    i->highlight_objects_length = 0;
     i->angular_width = 25.0;
     i->width = 16.5;
     i->aspect = 1.41421356;
@@ -287,7 +294,7 @@ void default_config(chart_config *i) {
 
 //! config_init_arrays - Populate computed quantities into a chart configuration data structure.
 //! Phase 1: finalise lengths of arrays.
-//! \param i - The data structure to be populated
+//! \param [in|out] i - The data structure to be populated
 
 void config_init_arrays(chart_config *i) {
     // Update counts of number of items in lists
@@ -444,58 +451,89 @@ void config_init_arrays(chart_config *i) {
         stch_fatal(__FILE__, __LINE__, buffer);
         exit(1);
     }
+
+    // Check that time standard is valid
+    if ((i->time_standard != SW_TIME_STANDARD_TT) && (i->time_standard != SW_TIME_STANDARD_UTC)) {
+        char error_text[FNAME_LENGTH];
+        snprintf(error_text, FNAME_LENGTH, "Unrecognised time standard <%d>.", i->time_standard);
+        stch_fatal(__FILE__, __LINE__, error_text);
+    }
+
+    // Instantiate Delta-T calculator
+    if (!delta_t_init(&i->dt_calc)) {
+        stch_fatal(__FILE__, __LINE__, "Failed to initialise <DeltaTCalculator>.");
+    }
+
+    // Set UTC and TT julian day values
+    apply_time_standard(i, &i->dt_calc, i->julian_date, &i->julian_date_tt, &i->julian_date_utc);
 }
 
 //! config_init_pointing - Populate computed quantities into a chart configuration data structure.
 //! Phase 2: finalise central coordinates of the plot.
-//! \param i - The data structure to be populated
+//! \param [in|out] i - The data structure to be populated
 
 void config_init_pointing(chart_config *i) {
     // Calculate the central coordinates of the chart
     if ((i->coords == SW_COORDS_GALACTIC) && !i->ephemeris_autoscale) {
-        // Convert galactic coordinates of centre of field of view into (RA, Dec) J2000
-        convert_selected_coordinates_to_ra_dec(i, i->coords, i->l0 * M_PI / 180, i->b0 * M_PI / 180,
-                                               &(i->ra0_final), &(i->dec0_final));
+        // Convert galactic coordinates of centre of field of view into (RA, Dec) for epoch <i->ra_dec_epoch>
+        convert_selected_coordinates_to_ra_dec(
+            i, i->coords, i->l0 * M_PI / 180, i->b0 * M_PI / 180,
+            i->ra_dec_epoch, &(i->ra0_final), &(i->dec0_final));
 
         // Fix position angle of plot
-        const double ra_ngp_j2000 = 192.85948 * M_PI / 180;
-        const double dec_ngp_j2000 = 27.12825 * M_PI / 180;
+        const double ra_ngp_j2000 = 192.85948 * M_PI / 180; // radians; J2000
+        const double dec_ngp_j2000 = 27.12825 * M_PI / 180; // radians; J2000
+
+        // Convert coordinates of NGP to the epoch of the drawn coordinate grid
+        double ra_ngp_drawn, dec_ngp_drawn;
+        ra_dec_from_j2000(ra_ngp_j2000, dec_ngp_j2000, i->ra_dec_epoch, &ra_ngp_drawn, &dec_ngp_drawn);
 
         // Work out the position angle of the galactic pole, counterclockwise from north, as measured at centre of frame
-        // radians, for J2000 north pole
+        // radians, for north pole at epoch <i->ra_dec_epoch>
         const double zenith_position_angle = position_angle(
-            i->ra0_final, i->dec0_final, ra_ngp_j2000, dec_ngp_j2000);
+            i->ra0_final, i->dec0_final, ra_ngp_drawn, dec_ngp_drawn);
 
         // Apply fix
         if ((i->projection != SW_PROJECTION_FLAT) && (i->projection != SW_PROJECTION_PETERS)) {
             i->position_angle -= zenith_position_angle * 180 / M_PI;
         }
     } else if ((i->coords == SW_COORDS_ALTAZ) && !i->ephemeris_autoscale) {
-        // Convert alt/az of centre of field of view into (RA, Dec) at epoch <julian_date>
-        convert_selected_coordinates_to_ra_dec(i, i->coords, i->az0 * M_PI / 180, i->alt0 * M_PI / 180,
-                                               &(i->ra0_final), &(i->dec0_final));
+        // Convert alt/az of centre of field of view into (RA, Dec) at epoch <i->ra_dec_epoch>
+        convert_selected_coordinates_to_ra_dec(
+            i, i->coords, i->az0 * M_PI / 180, i->alt0 * M_PI / 180,
+            i->ra_dec_epoch, &(i->ra0_final), &(i->dec0_final));
 
         // Fix position angle of plot
-        double ra_zenith_at_epoch, dec_zenith_at_epoch; // radians
-        double ra_zenith_j2000, dec_zenith_j2000; // radians
-        get_zenith_position(i->horizon_latitude, i->horizon_longitude, i->julian_date,
+        double ra_zenith_at_epoch, dec_zenith_at_epoch; // radians at epoch <i->julian_date>
+        double ra_zenith_drawn, dec_zenith_drawn; // radians at epoch <i->ra_dec_epoch>
+        get_zenith_position(i->horizon_latitude, i->horizon_longitude, i->julian_date_utc,
                             &ra_zenith_at_epoch, &dec_zenith_at_epoch);
-        ra_dec_to_j2000(ra_zenith_at_epoch, dec_zenith_at_epoch, i->julian_date,
-                        &ra_zenith_j2000, &dec_zenith_j2000);
+        ra_dec_switch_epoch(i->julian_date_tt, i->ra_dec_epoch, ra_zenith_at_epoch, dec_zenith_at_epoch,
+                            &ra_zenith_drawn, &dec_zenith_drawn);
 
         // Work out the position angle of the zenith, counterclockwise from north, as measured at centre of frame
-        // radians, for J2000 north pole
+        // radians, for north pole at epoch <i->ra_dec_epoch>
         const double zenith_position_angle = position_angle(
-            i->ra0_final, i->dec0_final, ra_zenith_j2000, dec_zenith_j2000);
+            i->ra0_final, i->dec0_final, ra_zenith_drawn, dec_zenith_drawn);
 
         // Apply fix
         if ((i->projection != SW_PROJECTION_FLAT) && (i->projection != SW_PROJECTION_PETERS)) {
             i->position_angle -= zenith_position_angle * 180 / M_PI;
         }
+
+        // printf("Alt/az: %9.3f %9.3f\n", i->alt0, i->az0);
+        // printf("Ra/Dec final: %9.3f %9.3f\n", i->ra0_final * 12/M_PI, i->dec0_final * 180/M_PI);
+        // printf("Julian date: %11.3f %11.3f %11.3f\n", i->julian_date, i->julian_date_tt, i->julian_date_utc);
+        // printf("Horizon coords: %9.3f %9.3f\n", i->horizon_latitude, i->horizon_longitude);
+        // printf("Zenith (epoch): %9.3f %9.3f\n", ra_zenith_at_epoch* 12/M_PI, dec_zenith_at_epoch * 180/M_PI);
+        // printf("Zenith (drawn): %9.3f %9.3f\n", ra_zenith_drawn* 12/M_PI, dec_zenith_drawn * 180/M_PI);
+        // printf("Zenith PA: %9.3f\n", zenith_position_angle * 180 / M_PI);
+        // printf("Final PA: %9.3f\n", i->position_angle);
     } else {
         // Centre of field-of-view is already specified in (RA, Dec), so just convert units to radians
-        convert_selected_coordinates_to_ra_dec(i, i->coords, i->ra0 * M_PI / 12, i->dec0 * M_PI / 180,
-                                               &(i->ra0_final), &(i->dec0_final));
+        convert_selected_coordinates_to_ra_dec(
+            i, i->coords, i->ra0 * M_PI / 12, i->dec0 * M_PI / 180,
+            i->ra_dec_epoch, &(i->ra0_final), &(i->dec0_final));
     }
 
     // Convert angular width in degrees to radians
@@ -528,7 +566,66 @@ void config_init_pointing(chart_config *i) {
     tweak_magnitude_limits(i);
 }
 
+//! apply_time_standard - Convert the input Julian day number into Terrestrial Time
+//! @param [in] s - The ephemeris settings.
+//! @param [in] dt_calc - Delta-T computation instance.
+//! @param [in] jd_in - The requested Julian day number.
+//! @param [out] jd_tt - The output TT Julian day number.
+//! @param [out] jd_utc - The output UTC Julian day number.
+
+void apply_time_standard(const chart_config *s, const DeltaTCalculator *dt_calc,
+                         const double jd_in, double *jd_tt, double *jd_utc) {
+    // Check which time standard is in use
+    const int use_tt = (s->time_standard == SW_TIME_STANDARD_TT);
+
+    if (use_tt) {
+        *jd_utc = utc_from_tt(dt_calc, jd_in, 0, 0);
+        *jd_tt = jd_in;
+    } else {
+        *jd_utc = jd_in;
+        *jd_tt = tt_from_utc(dt_calc, jd_in, 0, 0);
+    }
+}
+
+//! config_check_custom_labels - Check whether an object appears in the lists of objects which must, or must not,
+//! be labelled, and in the list of objects which must be highlighted
+//! @param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! @param [in] name - The English name of the object
+//! @param [out] label_status - -1 if the object must not be labelled; 1 if it must be labelled; 0 if it appears in
+//! neither list
+//! @param [out] highlight - Boolean indicating whether this object must be highlighted
+
+void config_check_custom_labels(const chart_config *s, const char *name, int *label_status, int *highlight) {
+    *label_status = 0;
+    *highlight = 0;
+
+    // Check if this object must be highlighted
+    for (int i = 0; i < s->highlight_objects_length; i++) {
+        if (strcmp_ascii(name, s->highlight_objects[i]) == 0) {
+            *highlight = 1;
+            break;
+        }
+    }
+
+    // Check if this label is specifically not to be displayed
+    for (int i = 0; i < s->must_not_label_objects_length; i++) {
+        if (strcmp_ascii(name, s->must_not_label_objects[i]) == 0) {
+            *label_status = -1;
+            return;
+        }
+    }
+
+    // Check if this label must be displayed
+    for (int i = 0; i < s->must_label_objects_length; i++) {
+        if (strcmp_ascii(name, s->must_label_objects[i]) == 0) {
+            *label_status = 1;
+            return;
+        }
+    }
+}
+
 //! config_close - Free up a chart configuration data structure
+//! \param [in|out] i - The data structure to be freed
 
 void config_close(chart_config *i) {
     if (i->ephemeris_data != NULL) free(i->ephemeris_data);
@@ -540,4 +637,7 @@ void config_close(chart_config *i) {
     i->ephemeris_data_sorted = NULL;
     i->solar_system_ephemeris_data = NULL;
     i->solar_system_ephemeris_data_sorted = NULL;
+
+    // Free Delta-T calculator
+    delta_t_free(&i->dt_calc);
 }

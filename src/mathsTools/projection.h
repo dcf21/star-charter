@@ -24,39 +24,58 @@
 
 #include "settings/chart_config.h"
 
-void galactic_project(double ra, double dec, double *l_out, double *b_out);
+#ifndef PROJECTION_C
+extern double epoch_j2000;
+#endif
 
-void inv_galactic_project(double *ra_out, double *dec_out, double l, double b);
+void galactic_project(double ra_j2000, double dec_j2000, double *l_out, double *b_out);
 
-void alt_az(double ra, double dec, double julian_date, double latitude, double longitude, double *alt, double *az);
+void inv_galactic_project(double *ra_j2000_out, double *dec_j2000_out, double l, double b);
+
+void alt_az(double ra_epoch, double dec_epoch, double julian_date, double latitude, double longitude, double *alt,
+            double *az);
 
 void inv_alt_az(double alt, double az, double julian_date, double latitude, double longitude,
-                double *ra_out, double *dec_out);
+                double *ra_epoch_out, double *dec_epoch_out);
 
-void convert_ra_dec_to_selected_coordinates(const chart_config *s, int coords, double ra, double dec,
+void convert_ra_dec_to_selected_coordinates(const chart_config *s, int coords,
+                                            double ra_epoch, double dec_epoch,
+                                            double ra_dec_input_epoch,
                                             double *lat_out, double *lng_out);
 
-void convert_selected_coordinates_to_ra_dec(const chart_config *s, int coords, double lng_in, double lat_in,
-                                            double *ra_out, double *dec_out);
+void convert_selected_coordinates_to_ra_dec(const chart_config *s, int coords,
+                                            double lng_in, double lat_in,
+                                            double ra_dec_output_epoch,
+                                            double *ra_epoch_out, double *dec_epoch_out);
 
-void plane_project_flat(double *x, double *y, const chart_config *s, double ra, double dec);
+void plane_project_flat(double *x, double *y, const chart_config *s,
+                        double ra, double dec, double ra_dec_epoch);
 
-void plane_project_peters(double *x, double *y, const chart_config *s, double ra, double dec);
+void plane_project_peters(double *x, double *y, const chart_config *s,
+                          double ra, double dec, double ra_dec_epoch);
 
-void plane_project_multilatitude(double *x, double *y, const chart_config *s, double ra, double dec);
+void plane_project_multilatitude(double *x, double *y, const chart_config *s,
+                                 double ra, double dec, double ra_dec_epoch);
 
-void plane_project_spherical(double *x, double *y, const chart_config *s, double ra, double dec);
+void plane_project_spherical(double *x, double *y, const chart_config *s,
+                             double ra, double dec, double ra_dec_epoch);
 
-void plane_project(double *x, double *y, const chart_config *s, double ra, double dec, int allow_below_horizon);
+void plane_project(double *x, double *y, const chart_config *s,
+                   double ra, double dec, double ra_dec_epoch, int allow_below_horizon);
 
-void inv_plane_project_flat(double *ra, double *dec, const chart_config *s, double x, double y);
+void inv_plane_project_flat(double *ra, double *dec, double ra_dec_output_epoch,
+                            const chart_config *s, double x, double y);
 
-void inv_plane_project_peters(double *ra, double *dec, const chart_config *s, double x, double y);
+void inv_plane_project_peters(double *ra, double *dec, double ra_dec_output_epoch,
+                              const chart_config *s, double x, double y);
 
-void inv_plane_project_multilatitude(double *ra, double *dec, const chart_config *s, double x, double y);
+void inv_plane_project_multilatitude(double *ra, double *dec, double ra_dec_output_epoch,
+                                     const chart_config *s, double x, double y);
 
-void inv_plane_project_spherical(double *ra, double *dec, const chart_config *s, double x, double y);
+void inv_plane_project_spherical(double *ra, double *dec, double ra_dec_output_epoch,
+                                 const chart_config *s, double x, double y);
 
-void inv_plane_project(double *ra, double *dec, const chart_config *s, double x, double y);
+void inv_plane_project(double *ra, double *dec, double ra_dec_output_epoch,
+                       const chart_config *s, double x, double y);
 
 #endif

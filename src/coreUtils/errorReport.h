@@ -30,11 +30,11 @@ extern char temp_err_string[];
 
 void stch_error(char *msg);
 
-void stch_fatal(char *file, int line, char *msg);
+void stch_fatal(const char *file, int line, const char *msg);
 
-void stch_warning(char *msg);
+void stch_warning(const char *msg);
 
-void stch_report(char *msg);
+void stch_report(const char *msg);
 
 void stch_log(char *msg);
 

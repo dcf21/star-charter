@@ -39,8 +39,8 @@
 //! \param [in] x The horizontal size of the image
 //! \param [in] y The vertical size of the image
 
-void image_alloc(image_ptr *out, int x, int y) {
-    int i, j = x * y;
+void image_alloc(image_ptr *out, const int x, const int y) {
+    const int j = x * y;
 
     out->xsize = x;
     out->ysize = y;
@@ -48,9 +48,9 @@ void image_alloc(image_ptr *out, int x, int y) {
     out->data_red = (double *) calloc(x * y, sizeof(double));
     out->data_grn = (double *) calloc(x * y, sizeof(double));
     out->data_blu = (double *) calloc(x * y, sizeof(double));
-    for (i = 0; i < j; i++) out->data_red[i] = 0.0;
-    for (i = 0; i < j; i++) out->data_grn[i] = 0.0;
-    for (i = 0; i < j; i++) out->data_blu[i] = 0.0;
+    for (int i = 0; i < j; i++) out->data_red[i] = 0.0;
+    for (int i = 0; i < j; i++) out->data_grn[i] = 0.0;
+    for (int i = 0; i < j; i++) out->data_blu[i] = 0.0;
 }
 
 //! image_dealloc - free the storage associated with an image_ptr structure
@@ -66,7 +66,7 @@ void image_dealloc(image_ptr *in) {
 //! \param [in] in The image to copy
 //! \param [out] out The image_ptr structure to populate with the copied image
 
-void image_cp(image_ptr *in, image_ptr *out) {
+void image_cp(const image_ptr *in, image_ptr *out) {
     image_alloc(out, in->xsize, in->ysize);
     memcpy(out->data_red, in->data_red, in->xsize * in->ysize * sizeof(double));
     memcpy(out->data_grn, in->data_grn, in->xsize * in->ysize * sizeof(double));
@@ -80,16 +80,16 @@ void image_cp(image_ptr *in, image_ptr *out) {
 //! \param out The image to deweight
 
 void image_deweight(image_ptr *out) {
-    int i, j = out->xsize * out->ysize;
-    for (i = 0; i < j; i++) {
+    const int j = out->xsize * out->ysize;
+    for (int i = 0; i < j; i++) {
         out->data_red[i] /= out->data_w;
         if (!gsl_finite(out->data_red[i])) out->data_red[i] = 0.0;
     }
-    for (i = 0; i < j; i++) {
+    for (int i = 0; i < j; i++) {
         out->data_grn[i] /= out->data_w;
         if (!gsl_finite(out->data_grn[i])) out->data_grn[i] = 0.0;
     }
-    for (i = 0; i < j; i++) {
+    for (int i = 0; i < j; i++) {
         out->data_blu[i] /= out->data_w;
         if (!gsl_finite(out->data_blu[i])) out->data_blu[i] = 0.0;
     }
@@ -99,19 +99,18 @@ void image_deweight(image_ptr *out) {
 //! \param [in] filename The filename of the PNG image to read
 //! \return image_ptr structure containing the pixel data
 
-image_ptr image_get(char *filename) {
+image_ptr image_get(const char *filename) {
     image_ptr output;
     output.xsize = output.ysize = -1;
     output.data_red = output.data_grn = output.data_blu = NULL;
     output.data_w = 1;
 
-    FILE *infile;
+    FILE *const infile = fopen(filename, "rb");
 
-    if ((infile = fopen(filename, "rb")) == NULL) {
+    if (infile == NULL) {
         fprintf(stderr, "ERROR: Cannot open input file %s\n", filename);
         return output;
     }
-
 
     unsigned char *data = NULL, *palette = NULL, *trans = NULL;
     int pal_len = 0, width = 0, height = 0, colour = 0;
@@ -179,7 +178,8 @@ image_ptr image_get(char *filename) {
             png_set_background(png_ptr, backgndp, PNG_BACKGROUND_GAMMA_FILE, 1, 1.0);
         } else {
             if (DEBUG) galmap_log("PNG does not define a background colour");
-            background.red = background.green = background.blue = background.gray = 0xff; // Define background colour to be white
+            background.red = background.green = background.blue = background.gray = 0xff;
+            // Define background colour to be white
             png_set_background(png_ptr, &background, PNG_BACKGROUND_GAMMA_FILE, 0, 1.0);
         }
     }
@@ -257,7 +257,8 @@ image_ptr image_get(char *filename) {
                 if (trans_colours[i] == 0) j++;
                 else if (trans_colours[i] != 255) j += 10;
             if (j != 1) {
-                galmap_warning("PNG has transparency, but not in the form of a single fully colour in its palette. Such transparency is not supported.");
+                galmap_warning(
+                    "PNG has transparency, but not in the form of a single fully colour in its palette. Such transparency is not supported.");
             } else {
                 for (i = 0; (i < ntrans) && (trans_colours[i] == 255); i++);
                 trans = index;
@@ -288,11 +289,11 @@ image_ptr image_get(char *filename) {
         }
     } else if (colour == BMP_COLOUR_PALETTE) {
         for (i = 0; i < frameSize; i++) {
-            int j = data[i];
-            if (j > pal_len - 1) j = pal_len - 1;
-            output.data_red[i] = palette[3 * j + 0];
-            output.data_grn[i] = palette[3 * j + 1];
-            output.data_blu[i] = palette[3 * j + 2];
+            int k = data[i];
+            if (k > pal_len - 1) k = pal_len - 1;
+            output.data_red[i] = palette[3 * k + 0];
+            output.data_grn[i] = palette[3 * k + 1];
+            output.data_blu[i] = palette[3 * k + 2];
         }
     } else {
         for (i = 0; i < frameSize; i++) {
@@ -302,11 +303,10 @@ image_ptr image_get(char *filename) {
         }
     }
 
-    finalise:
+finalise:
     if (data != NULL) free(data);
     if (palette != NULL) free(palette);
     if (trans != NULL) free(trans);
     if (row_ptrs != NULL) free(row_ptrs);
     return output;
 }
-

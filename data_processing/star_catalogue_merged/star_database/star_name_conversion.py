@@ -30,6 +30,10 @@ from typing import Dict, List, Tuple
 
 
 class StarNameConversion:
+    """
+    Class containing static methods to convert star names between string formats.
+    """
+
     # Convert Greek letters (i.e. Bayer designations of stars) into TeX
     greek_alphabet_tex_lookup: Dict[str, str] = {
         # Abbreviations used in Bright Star catalog

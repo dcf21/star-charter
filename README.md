@@ -81,13 +81,13 @@ make clean
 `StarCharter` can fetch the positions of the planets from the following
 planetary ephemerides, published by NASA JPL:
 
-| Ephemeris | Published | Time period covered | Download size |
-|-----------|-----------|---------------------|---------------|
-| DE405     | 1997      | AD 1600 to AD 2200  | 184 MB        |
-| DE430     | 2013      | AD 1550 to AD 2650  | 323 MB        |
-| DE431     | 2013      | AD 1000 to AD 17000 | 4.6 GB        |
-| DE440     | 2020      | AD 1550 to AD 2650  | 322 MB        |
-| DE441     | 2020      | AD 1000 to AD 17000 | 4.6 GB        |
+| Ephemeris | Published | Time period covered  | Download size |
+|-----------|-----------|----------------------|---------------|
+| DE405     | 1997      | AD 1600 to AD 2200   | 184 MB        |
+| DE430     | 2013      | AD 1550 to AD 2650   | 323 MB        |
+| DE431     | 2013      | 13200 BC to AD 17190 | 8.6 GB        |
+| DE440     | 2020      | AD 1550 to AD 2650   | 322 MB        |
+| DE441     | 2020      | 13200 BC to AD 17190 | 8.6 GB        |
 
 By default, only the DE440 planetary ephemeris is downloaded and used, as this
 is best suited for most purposes.
@@ -277,6 +277,7 @@ The following settings can be included in a `StarCharter` configuration file:
 * `grid_coords` - Select which celestial coordinate system to trace with grid lines. Set to `ra_dec`, `galactic` or `alt_az`.
 * `grid_line_density` - Multiplicative factor controlling how many grid lines we draw. Default: 1.
 * `grid_line_width` - Line width to use when drawing grid lines. Default: 1.5.
+* `highlight_objects` - Comma-separated list of names of objects that we must highlight.
 * `horizon_cardinal_points_labels_col` - Colour to use when drawing cardinal-point labels along the horizon. Default: `0,0,0`.
 * `horizon_cardinal_points_marker_col` - Colour to use when drawing cardinal-point markers along the horizon. Default: `0,0,0`.
 * `horizon_cardinal_points_marker_count` - Number of cardinal-point markers to place along the horizon. Sensible values are 4, 8, 16. Default: 8.
@@ -332,8 +333,10 @@ The following settings can be included in a `StarCharter` configuration file:
 * `shade_not_observable` - Boolean (0 or 1) indicating whether to shade the region of sky that is not observable at any time of day at `julian_date`. Default: 0.
 * `show_grid_lines` - Boolean (0 or 1) indicating whether we draw a grid of RA/Dec lines in background of star chart. Default: 1.
 * `show_horizon` - Boolean (0 or 1) indicating whether we show the local horizon and clip objects below the horizon at `julian_date`. Default: 0.
+* `show_planets_in_front_of_ground` - Boolean (0 or 1) indicating whether to show the positions of the planets, even when they are below the horizon. Default: 0.
 * `show_poles` - Boolean (0 or 1) indicating whether we mark the north and south celestial poles. Default: 0.
 * `show_solar_system` - Boolean (0 or 1) indicating whether we show the positions of solar system bodies at `julian_date`. Default: 0.
+* `show_sun_in_front_of_ground` - Boolean (0 or 1) indicating whether to show the Sun's position, even when it is below the horizon. Default: 1.
 * `show_zenith` - Boolean (0 or 1) indicating whether we mark the local zenith at `julian_date`. Default: 0.
 * `solar_system_col` - The colour to use when drawing solar-system objects. If this setting is supplied multiple times, then the list of supplied colours are used in a cyclic loop for all the solar system objects to be drawn.
 * `solar_system_ids` - The list of the ID strings of the solar system bodies to show (e.g. `P1` for Mercury). If multiple solar system bodies are to be displayed/labelled, then specify this setting multiple times, once for each body. The number of values of <solar_system_ids> must equal the number of values of <solar_system_labels>.

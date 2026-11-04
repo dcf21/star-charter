@@ -56,8 +56,8 @@
 
 
 //! cairo_init - Initialise a cairo drawing surface to render a star chart onto
-//! \param p - A structure describing the status of the drawing surface
-//! \param s - Settings for the star chart we are to draw
+//! \param [out] p - A structure describing the status of the drawing surface
+//! \param [in|out] s - Settings for the star chart we are to draw
 
 void cairo_init(cairo_page *p, chart_config *s) {
 
@@ -109,7 +109,7 @@ void cairo_init(cairo_page *p, chart_config *s) {
 
     // If we're showing a table of the object's magnitude, measure that now
     if (s->ephemeris_table) {
-        double ephemeris_table_height = draw_ephemeris_table(s, 0, 0, &legend_right_width);
+        const double ephemeris_table_height = draw_ephemeris_table(s, 0, 0, &legend_right_width);
         legend_y_pos_right += (ephemeris_table_height - 1) * s->cm;
     }
 
@@ -174,7 +174,7 @@ void cairo_init(cairo_page *p, chart_config *s) {
     }
 
     // Check that surface was created
-    int cairo_status = cairo_surface_status(s->cairo_surface);
+    const int cairo_status = cairo_surface_status(s->cairo_surface);
     if (cairo_status != 0) {
         snprintf(temp_err_string, 4096, "Could not create output file. Error was: %s.",
                  cairo_status_to_string(cairo_status));
@@ -198,6 +198,10 @@ void cairo_init(cairo_page *p, chart_config *s) {
     // allowed in these regions.
     p->exclusion_regions = (exclusion_region *) lt_malloc(MAX_EXCLUSION_REGIONS * sizeof(exclusion_region));
     p->exclusion_region_counter = 0;
+
+    // A list of the line segments drawn on the chart which future labels are not allowed to overlap
+    p->exclusion_lines = (exclusion_line *) lt_malloc(MAX_EXCLUSION_LINES * sizeof(exclusion_line));
+    p->exclusion_line_counter = 0;
 
     // Create a cairo drawing context
     s->cairo_draw = cairo_create(s->cairo_surface);
@@ -226,9 +230,9 @@ void cairo_init(cairo_page *p, chart_config *s) {
 }
 
 //! plot_background_image - Render a PNG image in the background behind a star chart
-//! \param s - Settings for the star chart we are drawing
+//! \param [in] s - Settings for the star chart we are drawing
 
-void plot_background_image(chart_config *s) {
+void plot_background_image(const chart_config *s) {
     // If the filename of the image is empty, render no image
     if (s->photo_filename[0] == '\0') return;
 
@@ -270,8 +274,8 @@ void plot_background_image(chart_config *s) {
 }
 
 //! move_to_next_page - When rendering a multi-page PDF, move to drawing the next page
-//! \param s - Settings for the star chart we are drawing
-void move_to_next_page(chart_config *s) {
+//! \param [in] s - Settings for the star chart we are drawing
+void move_to_next_page(const chart_config *s) {
     // Super-impose a line around the edge of the plot
     draw_chart_edge_line(s);
 
@@ -280,10 +284,10 @@ void move_to_next_page(chart_config *s) {
 }
 
 //! draw_chart_edge_line - Draw the line around the edge of the star chart.
-//! \param s - Settings for the star chart we are drawing
-//! \param bleed_margin - Step inside the edge of the chart by this amount of bleed margin, in cm
+//! \param [in] s - Settings for the star chart we are drawing
+//! \param [in] bleed_margin - Step inside the edge of the chart by this amount of bleed margin, in cm
 
-void chart_edge_line_path(chart_config *s, const double bleed_margin) {
+void chart_edge_line_path(const chart_config *s, const double bleed_margin) {
     // Create path outlining the chart
     if ((s->projection == SW_PROJECTION_SPHERICAL) || (s->projection == SW_PROJECTION_ALTAZ)) {
         // On alt/az charts, the chart has a circular shape
@@ -305,9 +309,9 @@ void chart_edge_line_path(chart_config *s, const double bleed_margin) {
 }
 
 //! draw_chart_edge_line - Draw the line around the edge of the star chart.
-//! \param s - Settings for the star chart we are drawing
+//! \param [in] s - Settings for the star chart we are drawing
 
-void draw_chart_edge_line(chart_config *s) {
+void draw_chart_edge_line(const chart_config *s) {
     // Draw outline of chart
     cairo_set_source_rgba(s->cairo_draw,
                           s->chart_edge_line_col.red, s->chart_edge_line_col.grn, s->chart_edge_line_col.blu,
@@ -320,8 +324,8 @@ void draw_chart_edge_line(chart_config *s) {
 
 //! draw_chart_edging - Draw the lines and labels around the edge of the star chart. First, we stop clipping the
 //! drawing context to the star chart area.
-//! \param p - A structure describing the status of the drawing surface
-//! \param s - Settings for the star chart we are drawing
+//! \param [in|out] p - A structure describing the status of the drawing surface
+//! \param [in] s - Settings for the star chart we are drawing
 
 void draw_chart_edging(cairo_page *p, chart_config *s) {
     cairo_text_extents_t extents;
@@ -353,19 +357,19 @@ void draw_chart_edging(cairo_page *p, chart_config *s) {
             chart_label(p, s, black, "N",
                         &(label_position)
                                 {-dh * sin(a), -dv * cos(a), 0, 0, 0, 0, -1},
-                        1, 0, 0, 2.5, 1, 0, 0, -1);
+                        1, 0, 0, 2.5, 1, 0, 0, 1, 1, NULL);
             chart_label(p, s, black, "E",
                         &(label_position)
                                 {-dh * sin(a + DEG90), -dv * cos(a + DEG90), 0, 0, 0, 0, -1},
-                        1, 0, 0, 2.5, 1, 0, 0, -1);
+                        1, 0, 0, 2.5, 1, 0, 0, 1, 1, NULL);
             chart_label(p, s, black, "S",
                         &(label_position)
                                 {-dh * sin(a + DEG180), -dv * cos(a + DEG180), 0, 0, 0, 0, 1},
-                        1, 0, 0, 2.5, 1, 0, 0, -1);
+                        1, 0, 0, 2.5, 1, 0, 0, 1, 1, NULL);
             chart_label(p, s, black, "W",
                         &(label_position)
                                 {-dh * sin(a + DEG270), -dv * cos(a + DEG270), 0, 0, 0, 0, 1},
-                        1, 0, 0, 2.5, 1, 0, 0, -1);
+                        1, 0, 0, 2.5, 1, 0, 0, 1, 1, NULL);
         }
 
     } else {
@@ -408,7 +412,8 @@ void draw_chart_edging(cairo_page *p, chart_config *s) {
 //! \param [in] y_in - The star chart y coordinate (tangent plane coordinates; radians)
 //! \param [in] s - Settings for the star chart we are drawing
 
-void fetch_canvas_coordinates(double *x_out, double *y_out, double x_in, double y_in, const chart_config *s) {
+void fetch_canvas_coordinates(double *x_out, double *y_out, const double x_in, const double y_in,
+                              const chart_config *s) {
     *x_out = ((x_in - s->x_min) / (s->x_max - s->x_min) * s->width + s->canvas_offset_x) * s->cm;
     *y_out = ((y_in - s->y_min) / (s->y_max - s->y_min) * s->width * s->aspect + s->canvas_offset_y) * s->cm;
 }
@@ -421,20 +426,21 @@ void fetch_canvas_coordinates(double *x_out, double *y_out, double x_in, double 
 //! \param [out] y_out - The star chart y coordinate (tangent plane coordinates; radians)
 //! \param [in] s - Settings for the star chart we are drawing
 
-void fetch_graph_coordinates(double x_in, double y_in, double *x_out, double *y_out, const chart_config *s) {
+void fetch_graph_coordinates(const double x_in, const double y_in, double *x_out, double *y_out,
+                             const chart_config *s) {
     *x_out = (x_in / s->cm - s->canvas_offset_x) / s->width * (s->x_max - s->x_min) + s->x_min;
     *y_out = (y_in / s->cm - s->canvas_offset_y) / (s->width * s->aspect) * (s->y_max - s->y_min) + s->y_min;
 }
 
 //! chart_ticks_draw - Draw labels such as right ascensions and declinations around the edge of the star chart. Each
 //! call to this function handles one edge of the star chart.
-//! \param p - A structure describing the status of the drawing surface
-//! \param s - Settings for the star chart we are drawing
-//! \param labels - The list of labels to write along this edge of the star chart
-//! \param axis - One of ("x", "y", "x2", "y2") indicating whether this is the (bottom, left, top, right) edge
+//! \param [in|out] p - A structure describing the status of the drawing surface
+//! \param [in] s - Settings for the star chart we are drawing
+//! \param [in] labels - The list of labels to write along this edge of the star chart
+//! \param [in] axis - One of ("x", "y", "x2", "y2") indicating whether this is the (bottom, left, top, right) edge
 
-void chart_ticks_draw(cairo_page *p, chart_config *s, list *labels, char *axis) {
-    int N = listLen(labels);
+void chart_ticks_draw(cairo_page *p, chart_config *s, const list *labels, const char *axis) {
+    const int N = listLen(labels);
     void *buff;
     cairo_text_extents_t extents;
 
@@ -545,8 +551,8 @@ void chart_ticks_draw(cairo_page *p, chart_config *s, list *labels, char *axis) 
 }
 
 //! chart_finish - Finish drawing a star chart onto a cairo drawing surface. If needed, write it to disk now.
-//! \param p - A structure describing the status of the drawing surface
-//! \param s - Settings for the star chart we are drawing
+//! \param [in|out] p - A structure describing the status of the drawing surface
+//! \param [in] s - Settings for the star chart we are drawing
 //! \return - Zero on success
 
 int chart_finish(cairo_page *p, chart_config *s) {

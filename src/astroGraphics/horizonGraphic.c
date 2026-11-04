@@ -37,10 +37,10 @@
 
 
 //! plot_horizon_graphic - Plot the horizon onto the sky.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param page - A <cairo_page> structure defining the cairo drawing context.
+//! \param [in|out] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] page - A <cairo_page> structure defining the cairo drawing context.
 
-void plot_horizon_graphic(chart_config *s, cairo_page *page) {
+void plot_horizon_graphic(chart_config *s, const cairo_page *page) {
     // Temporarily disable horizon clipping
     const int show_horizon = s->show_horizon;
     s->show_horizon = 0;
@@ -77,11 +77,11 @@ void plot_horizon_graphic(chart_config *s, cairo_page *page) {
         const char *in_scan = s->horizon_graphics[k];
         char image_filename[FNAME_LENGTH];
         double azimuth_central = 0, angular_width = 360, y_position_horizon, angular_height;
-        str_comma_separated_list_scan(&in_scan, image_filename);
+        str_comma_separated_list_scan(&in_scan, image_filename, sizeof(image_filename));
         image_ptr input_image = image_get(image_filename);
         if (*in_scan != '\0') {
             char buffer[FNAME_LENGTH], msg[FNAME_LENGTH];
-            str_comma_separated_list_scan(&in_scan, buffer);
+            str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
             int l = (int) strlen(buffer);
             if (!valid_float(buffer, &l)) {
                 snprintf(msg, FNAME_LENGTH,
@@ -92,7 +92,7 @@ void plot_horizon_graphic(chart_config *s, cairo_page *page) {
         }
         if (*in_scan != '\0') {
             char buffer[FNAME_LENGTH], msg[FNAME_LENGTH];
-            str_comma_separated_list_scan(&in_scan, buffer);
+            str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
             int l = (int) strlen(buffer);
             if (!valid_float(buffer, &l)) {
                 snprintf(msg, FNAME_LENGTH,
@@ -103,7 +103,7 @@ void plot_horizon_graphic(chart_config *s, cairo_page *page) {
         }
         if (*in_scan != '\0') {
             char buffer[FNAME_LENGTH], msg[FNAME_LENGTH];
-            str_comma_separated_list_scan(&in_scan, buffer);
+            str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
             int l = (int) strlen(buffer);
             if (!valid_float(buffer, &l)) {
                 snprintf(msg, FNAME_LENGTH,
@@ -116,7 +116,7 @@ void plot_horizon_graphic(chart_config *s, cairo_page *page) {
         }
         if (*in_scan != '\0') {
             char buffer[FNAME_LENGTH], msg[FNAME_LENGTH];
-            str_comma_separated_list_scan(&in_scan, buffer);
+            str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
             int l = (int) strlen(buffer);
             if (!valid_float(buffer, &l)) {
                 snprintf(msg, FNAME_LENGTH,
@@ -134,16 +134,14 @@ void plot_horizon_graphic(chart_config *s, cairo_page *page) {
             const double y = (j / ((double) height) - 0.5) * s->aspect * s->wlin;
             for (int i = 0; i < width; i++) {
                 const double x = (i / ((double) width) - 0.5) * s->wlin;
-                double ra, dec; // radians
+                double ra_at_epoch, dec_at_epoch; // radians; epoch <s->julian_date>
 
                 // Work out where each pixel in the star chart maps to, in a rectangular grid of (RA, Dec)
-                inv_plane_project(&ra, &dec, s, x, y);
+                inv_plane_project(&ra_at_epoch, &dec_at_epoch, s->julian_date_tt, s, x, y);
 
                 // Convert (RA, Dec) to local (Alt, Az)
                 double alt, az; // radians
-                double ra_at_epoch, dec_at_epoch; // radians
-                ra_dec_from_j2000(ra, dec, s->julian_date, &ra_at_epoch, &dec_at_epoch);
-                alt_az(ra_at_epoch, dec_at_epoch, s->julian_date, s->horizon_latitude, s->horizon_longitude, &alt, &az);
+                alt_az(ra_at_epoch, dec_at_epoch, s->julian_date_utc, s->horizon_latitude, s->horizon_longitude, &alt, &az);
                 const double alt_degrees = alt * 180 / M_PI;
                 const double az_degrees = az * 180 / M_PI;
 

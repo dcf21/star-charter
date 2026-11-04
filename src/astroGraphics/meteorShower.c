@@ -34,8 +34,8 @@
 #include "vectorGraphics/label_arranger.h"
 
 //! plot_meteor_showers - Plot the positions of the radiants of meteor showers.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param page - A <cairo_page> structure defining the cairo drawing context.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] page - A <cairo_page> structure defining the cairo drawing context.
 
 void plot_meteor_showers(chart_config *s, cairo_page *page) {
     // Loop over all the radiants we are to show
@@ -50,19 +50,19 @@ void plot_meteor_showers(chart_config *s, cairo_page *page) {
         double ra_radiant_j2000, dec_radiant_j2000;
 
         // Read object name into <object_id>
-        str_comma_separated_list_scan(&in_scan, label);
+        str_comma_separated_list_scan(&in_scan, label, sizeof(label));
 
         // Read RA/deg
-        str_comma_separated_list_scan(&in_scan, buffer);
+        str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
         ra_radiant_j2000 = get_float(buffer, NULL);
 
         // Read dec/deg
-        str_comma_separated_list_scan(&in_scan, buffer);
+        str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
         dec_radiant_j2000 = get_float(buffer, NULL);
 
         // Project onto the plotting canvas
         double x, y; // radians in tangent plane
-        plane_project(&x, &y, s, ra_radiant_j2000 * M_PI / 180, dec_radiant_j2000 * M_PI / 180, 0);
+        plane_project(&x, &y, s, ra_radiant_j2000 * M_PI / 180, dec_radiant_j2000 * M_PI / 180, epoch_j2000, 0);
 
         // Ignore this star if it falls outside the plot area
         if ((!gsl_finite(x)) || (!gsl_finite(y)) ||
@@ -105,6 +105,6 @@ void plot_meteor_showers(chart_config *s, cairo_page *page) {
                                {x, y, 0, -marker_size, marker_size, 1, 0}
                            }, 2,
                            0, 0, 1.3 * s->label_font_size_scaling,
-                           0, 0, 0, -10);
+                           0, 0, 0, 0, 1, 0);
     }
 }

@@ -30,10 +30,10 @@
 #include "ltList.h"
 
 //! strSplit - Split up a string into a linked-list of words separated by whitespace
-//! \param in - The string to split
+//! \param [in] in - The string to split
 //! \return - A linked list of the words within the input string
 
-list *strSplit(char *in) {
+list *strSplit(const char *in) {
     int pos, start, end;
     char *word;
     char *text_buffer;

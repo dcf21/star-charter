@@ -29,9 +29,9 @@
 #include "vectorGraphics/lineDraw.h"
 #include "vectorGraphics/cairo_page.h"
 
-void plot_constellation_boundaries(chart_config *s, line_drawer *ld);
+void plot_constellation_boundaries(const chart_config *s, line_drawer *ld);
 
-void plot_constellation_sticks(chart_config *s, line_drawer *ld);
+void plot_constellation_sticks(const chart_config *s, line_drawer *ld);
 
 void plot_constellation_names(chart_config *s, cairo_page *page);
 

@@ -98,9 +98,9 @@ static unsigned char *JPL_EphemData_items_loaded = NULL;
 static double JPL_AU = 0.0;
 
 //! jpl_setEphemerisNumber - Select which NASA JPL DE4xx ephemeris we are to use.
-//! @param de_number - The number of the DE4xx ephemeris we are to read (e.g. 440 for DE440).
+//! @param [in] de_number - The number of the DE4xx ephemeris we are to read (e.g. 440 for DE440).
 
-void jpl_setEphemerisNumber(int de_number) {
+void jpl_setEphemerisNumber(const int de_number) {
     switch (de_number) {
         case 405:
             JPL_EphemNumber = 405;
@@ -422,7 +422,7 @@ void jpl_readAsciiData() {
                 // Before we start we need to allocate storage for the data
 
                 // Transfer the value of the variable "AU" from the quantities defined in GROUP 1041, to <JPL_AU>
-                double *dptr;
+                const double *dptr;
                 dictLookup(JPL_EphemVars, "AU", NULL, (void *) &dptr); // astronomical unit, measured in km
                 JPL_AU = *dptr;
                 if (DEBUG) {
@@ -510,7 +510,7 @@ void jpl_readAsciiData() {
 
             // The first line of GROUP 1041 is the number of items. This should match GROUP 1040's length!
             if (first) {
-                double tmp = (int) get_float(line, NULL);
+                const double tmp = (int) get_float(line, NULL);
                 first = 0;
                 if (tmp != var_dict_len) {
                     ephem_fatal(__FILE__, __LINE__, "Inconsistent lengths stated for variable dictionary.");
@@ -524,7 +524,7 @@ void jpl_readAsciiData() {
             while (line_ptr[0] != '\0') {
                 if (pos_1041 >= var_dict_len) {
                     // Skip final terminating zero
-                    double value = get_float(line_ptr, NULL);
+                    const double value = get_float(line_ptr, NULL);
                     if (value == 0) {
                         line_ptr = next_word(line_ptr);
                         continue;
@@ -589,7 +589,7 @@ void jpl_readAsciiData() {
                     const int record_number_i = (int) round(record_number_f);
                     const double rounding_error = fabs(record_number_f - record_number_i);
 
-                    int unexpected_jd = fabs(new_block_jd_min - jd_expected_next) > 0.1;
+                    const int unexpected_jd = fabs(new_block_jd_min - jd_expected_next) > 0.1;
 
                     // Logging message stating the time range of the data block we've just started reading
                     if (DEBUG) {
@@ -686,13 +686,13 @@ void jpl_readAsciiData() {
 }
 
 //! chebyshev - Evaluate a Chebyshev polynomial
-//! \param coeffs - The coefficients of the Chebyshev polynomial
-//! \param Ncoeff - The number of coefficients
-//! \param x - The point at which to evaluate the Chebyshev polynomial
+//! \param [in] coeffs - The coefficients of the Chebyshev polynomial
+//! \param [in] Ncoeff - The number of coefficients
+//! \param [in] x - The point at which to evaluate the Chebyshev polynomial
 //! \return The value of the Chebyshev polynomial
 
-double chebyshev(double *coeffs, int Ncoeff, double x) {
-    double x2 = 2 * x;
+double chebyshev(const double *coeffs, const int Ncoeff, const double x) {
+    const double x2 = 2 * x;
     double d = 0, dd = 0, ddd = 0;
     int k = Ncoeff - 1;
 
@@ -712,7 +712,7 @@ double chebyshev(double *coeffs, int Ncoeff, double x) {
 //! \param [out] y - Cartesian position of body (AU).
 //! \param [out] z - Cartesian position of body (AU). This axis points towards J2000.0 north celestial pole
 
-void jpl_computeXYZ(int body_id, double jd, double *x, double *y, double *z) {
+void jpl_computeXYZ(const int body_id, const double jd, double *x, double *y, double *z) {
     int record_index, i;
     double dt, tc;
 
@@ -737,7 +737,7 @@ void jpl_computeXYZ(int body_id, double jd, double *x, double *y, double *z) {
 
     if (!JPL_EphemData_items_loaded[record_index]) {
         // Create a pointer to the block that we need to query
-        long data_position_needed = JPL_EphemData_offset + record_index * JPL_EphemArrayLen * sizeof(double);
+        const long data_position_needed = JPL_EphemData_offset + record_index * JPL_EphemArrayLen * sizeof(double);
 
 #pragma omp critical (jpl_fetch)
         {
@@ -748,9 +748,9 @@ void jpl_computeXYZ(int body_id, double jd, double *x, double *y, double *z) {
             JPL_EphemData_items_loaded[record_index] = 1;
         }
     }
-    double *data = &JPL_EphemData[record_index * JPL_EphemArrayLen];
+    const double *data = &JPL_EphemData[record_index * JPL_EphemArrayLen];
 
-    double t0 = data[0]; // First JD of time step
+    const double t0 = data[0]; // First JD of time step
     //double t1 = data[1]; // Last JD of time step
 
     // Read the shape array data about this body, which gives us 3 numbers...
@@ -759,10 +759,10 @@ void jpl_computeXYZ(int body_id, double jd, double *x, double *y, double *z) {
     int c = JPL_ShapeData[body_id * JPL_ShapeData_height + 0];
 
     // Number of Chebyshev coefficients
-    int n = JPL_ShapeData[body_id * JPL_ShapeData_height + 1];
+    const int n = JPL_ShapeData[body_id * JPL_ShapeData_height + 1];
 
     // Number of sub-steps within time step
-    int g = JPL_ShapeData[body_id * JPL_ShapeData_height + 2];
+    const int g = JPL_ShapeData[body_id * JPL_ShapeData_height + 2];
 
     if (g == 1) {
         // If the time step is not subdivided, then life is very easy...
@@ -787,7 +787,7 @@ void jpl_computeXYZ(int body_id, double jd, double *x, double *y, double *z) {
     }
 
     // Offset within block of coefficients uses FORTRAN numbering
-    double *data_scan = data + (c - 1);
+    const double *data_scan = data + (c - 1);
 
     // Evaluate the Chebyshev polynomial
     *x = chebyshev(data_scan, n, tc) / JPL_AU;

@@ -67,37 +67,40 @@ static int Nconstel = 0;
 
 //! dWind - Work out the change in azimuth winding number along the line segment (RA0, Dec0) to (RA1, Dec1), as seen
 //! from (RA, Dec).
-//! \param RA - The right ascension of the point whose constellation we are determining (radians)
-//! \param Dec - The declination of the point whose constellation we are determining (radians)
-//! \param RA0 - The right ascension of the start of the line segment for which we are calculating d[azimuth] (radians)
-//! \param Dec0 - The declination of the start of the line segment for which we are calculating d[azimuth] (radians)
-//! \param RA1 - The right ascension of the end of the line segment for which we are calculating d[azimuth] (radians)
-//! \param Dec1 - The declination of the end of the line segment for which we are calculating d[azimuth] (radians)
+//! \param [in] RA - The right ascension of the point whose constellation we are determining (radians)
+//! \param [in] Dec - The declination of the point whose constellation we are determining (radians)
+//! \param [in] RA0 - The right ascension of the start of the line segment for which we are calculating d[azimuth]
+//! (radians)
+//! \param [in] Dec0 - The declination of the start of the line segment for which we are calculating d[azimuth]
+//! (radians)
+//! \param [in] RA1 - The right ascension of the end of the line segment for which we are calculating d[azimuth]
+//! (radians)
+//! \param [in] Dec1 - The declination of the end of the line segment for which we are calculating d[azimuth] (radians)
 //! \return Change in azimuth (or winding number) (radians)
 
 static double dWind(const double RA, const double Dec,
                     const double RA0, const double Dec0,
                     const double RA1, const double Dec1) {
-    double xA0 = sin(RA0) * cos(Dec0);
-    double xA1 = sin(RA1) * cos(Dec1);
-    double yA0 = cos(RA0) * cos(Dec0);
-    double yA1 = cos(RA1) * cos(Dec1);
-    double zA0 = sin(Dec0);
-    double zA1 = sin(Dec1);
+    const double xA0 = sin(RA0) * cos(Dec0);
+    const double xA1 = sin(RA1) * cos(Dec1);
+    const double yA0 = cos(RA0) * cos(Dec0);
+    const double yA1 = cos(RA1) * cos(Dec1);
+    const double zA0 = sin(Dec0);
+    const double zA1 = sin(Dec1);
 
-    double xB0 = xA0 * cos(-RA) + yA0 * sin(-RA);
-    double xB1 = xA1 * cos(-RA) + yA1 * sin(-RA);
-    double yB0 = xA0 * sin(RA) + yA0 * cos(-RA);
-    double yB1 = xA1 * sin(RA) + yA1 * cos(-RA);
-    double zB0 = zA0;
-    double zB1 = zA1;
+    const double xB0 = xA0 * cos(-RA) + yA0 * sin(-RA);
+    const double xB1 = xA1 * cos(-RA) + yA1 * sin(-RA);
+    const double yB0 = xA0 * sin(RA) + yA0 * cos(-RA);
+    const double yB1 = xA1 * sin(RA) + yA1 * cos(-RA);
+    const double zB0 = zA0;
+    const double zB1 = zA1;
 
-    double a = (M_PI / 2) - Dec;
+    const double a = (M_PI / 2) - Dec;
 
-    double xC0 = xB0;
-    double xC1 = xB1;
-    double yC0 = yB0 * cos(-a) + zB0 * sin(-a);
-    double yC1 = yB1 * cos(-a) + zB1 * sin(-a);
+    const double xC0 = xB0;
+    const double xC1 = xB1;
+    const double yC0 = yB0 * cos(-a) + zB0 * sin(-a);
+    const double yC1 = yB1 * cos(-a) + zB1 * sin(-a);
     // double zC0 = yB0*sin(  a) + zB0*cos(- a);
     // double zC1 = yB1*sin(  a) + zB1*cos(- a);
 
@@ -238,8 +241,8 @@ void constellations_init() {
 }
 
 //! constellations_fetch - Determine which constellation a point lies within
-//! \param ra - The right ascension of the point whose constellation we are determining (radians)
-//! \param dec - The declination of the point whose constellation we are determining (radians)
+//! \param [in] ra - The right ascension of the point whose constellation we are determining (radians)
+//! \param [in] dec - The declination of the point whose constellation we are determining (radians)
 //! \return The full name of the constellation, in a static character buffer
 
 char *constellations_fetch(const double ra, const double dec) {
@@ -249,7 +252,7 @@ char *constellations_fetch(const double ra, const double dec) {
     for (i = 0; i < Nconstel; i++) {
         int j;
         double winding = 0.0;
-        double ang_sep = angDist_RADec(ra, dec, constel_data[i].point[0].RA, constel_data[i].point[0].Dec);
+        const double ang_sep = angDist_RADec(ra, dec, constel_data[i].point[0].RA, constel_data[i].point[0].Dec);
 
         // Winding number calculation triggers for constellation containing point opposite to (RA,DEC) as well as
         // for desired point; filter for this now.
@@ -259,7 +262,7 @@ char *constellations_fetch(const double ra, const double dec) {
         }
 
         for (j = 0; j < constel_data[i].Npoints; j++) {
-            int k = (j + 1) % constel_data[i].Npoints;
+            const int k = (j + 1) % constel_data[i].Npoints;
             winding += dWind(ra, dec, constel_data[i].point[j].RA, constel_data[i].point[j].Dec,
                              constel_data[i].point[k].RA, constel_data[i].point[k].Dec);
         }

@@ -22,6 +22,8 @@
 #ifndef DELTA_T_H
 #define DELTA_T_H
 
+#include <stddef.h>
+
 #define SECONDS_PER_DAY 86400.0
 
 typedef struct {

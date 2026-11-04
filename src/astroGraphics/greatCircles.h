@@ -35,8 +35,8 @@ typedef struct {
     double xpos;
 } gc_label;
 
-void plot_great_circle(double ra0, double dec0, chart_config *s, line_drawer *ld,
-                       cairo_page *page, int n_labels, gc_label *labels, colour colour);
+void plot_great_circle(double ra0_j2000, double dec0_j2000, chart_config *s, line_drawer *ld,
+                       cairo_page *page, int n_labels, const gc_label *labels, colour colour);
 
 void plot_equator(chart_config *s, line_drawer *ld, cairo_page *page);
 
@@ -44,7 +44,7 @@ void plot_galactic_plane(chart_config *s, line_drawer *ld, cairo_page *page);
 
 void plot_ecliptic(chart_config *s, line_drawer *ld, cairo_page *page);
 
-double draw_great_circle_key(chart_config *s, double legend_y_pos);
+double draw_great_circle_key(const chart_config *s, double legend_y_pos);
 
 #endif
 

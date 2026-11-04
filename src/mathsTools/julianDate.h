@@ -45,6 +45,8 @@ double sidereal_time(double utc);
 
 double sidereal_time_jd(const DeltaTCalculator *calc, double jd_tt);
 
+double inclination_ecliptic(double jd);
+
 void get_zenith_position(double latitude, double longitude, double julian_date,
                          double *ra_at_epoch_out, double *dec_at_epoch_out);
 

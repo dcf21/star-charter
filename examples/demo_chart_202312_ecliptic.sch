@@ -2,7 +2,7 @@
 # paths of the planets along the ecliptic in December 2023
 #
 # -------------------------------------------------
-# Copyright 2015-2025 Dominic Ford
+# Copyright 2015-2026 Dominic Ford
 #
 # This file is part of StarCharter.
 #

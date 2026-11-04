@@ -25,6 +25,6 @@
 #include "settings/chart_config.h"
 #include "vectorGraphics/cairo_page.h"
 
-void plot_horizon_graphic(chart_config *s, cairo_page *page);
+void plot_horizon_graphic(chart_config *s, const cairo_page *page);
 
 #endif

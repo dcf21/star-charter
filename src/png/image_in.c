@@ -92,7 +92,7 @@ void image_cp(image_ptr *in, image_ptr *out) {
 //! image_deweight - Divide the pixel data in an image by the weight field. This is useful if N images have been
 //! co-added into the pixel data, and the <data_w> structure member contains the number of images which have been
 //! added together. The resulting image is then properly normalised.
-//! \param out The image to deweight
+//! \param [in|out] out The image to deweight
 
 void image_deweight(image_ptr *out) {
     int i, j = out->xsize * out->ysize;

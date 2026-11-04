@@ -34,9 +34,9 @@
 #include "vectorGraphics/cairo_page.h"
 
 //! close_dso_outline - Close the path around a deep sky object
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
 
-void close_dso_outline(chart_config *s) {
+void close_dso_outline(const chart_config *s) {
     cairo_set_source_rgba(s->cairo_draw,
                           s->dso_nebula_col.red, s->dso_nebula_col.grn, s->dso_nebula_col.blu,
                           s->dso_nebula_col.alpha);
@@ -49,10 +49,10 @@ void close_dso_outline(chart_config *s) {
 }
 
 //! plot_deep_sky_outlines - Draw outlines of deep sky objects onto a star chart
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param page - A <cairo_page> structure defining the cairo drawing context.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] page - A <cairo_page> structure defining the cairo drawing context.
 
-void plot_deep_sky_outlines(chart_config *s, cairo_page *page) {
+void plot_deep_sky_outlines(const chart_config *s, const cairo_page *page) {
     wordexp_t w;
     glob_t g;
 
@@ -110,7 +110,7 @@ void plot_deep_sky_outlines(chart_config *s, cairo_page *page) {
 
                 // Project RA and Dec of object into physical coordinates on the star chart
                 plane_project(&x[point_counter], &y[point_counter], s,
-                              ra[point_counter] * M_PI / 180, dec[point_counter] * M_PI / 180, 0);
+                              ra[point_counter] * M_PI / 180, dec[point_counter] * M_PI / 180, epoch_j2000, 0);
 
                 // Reject this object if it falls outside the plot area
                 if ((!gsl_finite(x[point_counter])) || (!gsl_finite(y[point_counter]))) {
@@ -132,7 +132,7 @@ void plot_deep_sky_outlines(chart_config *s, cairo_page *page) {
 
                 // Check that we haven't jumped off one side of star chart, and on the other side
                 if (point_counter > 0) {
-                    double line_length = hypot(y_canvas[point_counter - 1] - y_canvas[point_counter],
+                    const double line_length = hypot(y_canvas[point_counter - 1] - y_canvas[point_counter],
                                                x_canvas[point_counter - 1] - x_canvas[point_counter]);
                     if (line_length > 100) reject_object = 1;
                 }

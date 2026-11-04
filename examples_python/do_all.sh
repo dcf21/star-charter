@@ -2,10 +2,10 @@
 # do_all.sh
 
 mkdir -p output
-rm -f output/*
+rm -Rf output/*
 
 mkdir -p output_config
-rm -f output_config/*
+rm -Rf output_config/*
 
 for all in do_*.py
 do

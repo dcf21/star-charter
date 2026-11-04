@@ -298,51 +298,47 @@ double inclination_ecliptic(const double jd) {
     const double t = (jd - 2451545.0) / 36525.0;
     const double u = t / 100.0;
 
-    // Constants
-    const double degree = M_PI / 180.0;
-    const double arcsecond = degree / 3600.0;
-
-    // Polynomial coefficients (radians)
+    // Polynomial coefficients (arcseconds)
     static const double eta_coefficients[] = {
-        (23.0 * 3600.0 + 26.0 * 60.0 + 21.448) * arcsecond,
-        -4680.93 * arcsecond,
-        -1.55 * arcsecond,
-        1999.25 * arcsecond,
-        -51.38 * arcsecond,
-        -249.67 * arcsecond,
-        -39.05 * arcsecond,
-        7.12 * arcsecond,
-        27.87 * arcsecond,
-        5.79 * arcsecond,
-        2.45 * arcsecond
+        23.0 * 3600.0 + 26.0 * 60.0 + 21.448,
+        -4680.93,
+        -1.55,
+        1999.25,
+        -51.38,
+        -249.67,
+        -39.05,
+        7.12,
+        27.87,
+        5.79,
+        2.45
     };
 
-    // Inclination of the ecliptic (degrees)
+    // Inclination of the ecliptic (convert arcseconds to degrees)
     const double eta = polynomial_horner(u, eta_coefficients,
                                          sizeof(eta_coefficients) / sizeof(eta_coefficients[0])
-                       ) / degree;
+                       ) / 3600.0;
 
     return eta;
 }
 
-//! get_zenith_position - Calculate the right ascension and declination of the zenith
+//! get_zenith_position - Calculate the right ascension and declination of the zenith (epoch coordinates)
 //! \param [in] latitude - The latitude of the observer, degrees
 //! \param [in] longitude - The longitude of the observer, degrees
 //! \param [in] julian_date - The Julian date of the observation (UTC)
 //! \param [out] ra_at_epoch_out - Output right ascension, in radians, at epoch
 //! \param [out] dec_at_epoch_out - Output declination, in radians, at epoch
-void get_zenith_position(double latitude, double longitude, double julian_date,
+void get_zenith_position(const double latitude, const double longitude, const double julian_date,
                          double *ra_at_epoch_out, double *dec_at_epoch_out) {
     const double utc = unix_from_jd(julian_date);
     const double st = sidereal_time(utc) * M_PI / 12;
 
     // Convert geographic coordinates to radians
-    latitude *= M_PI / 180;
-    longitude *= M_PI / 180;
+    const double latitude_rad = fmod(latitude * M_PI / 180, 2 * M_PI);
+    const double longitude_rad = fmod(longitude * M_PI / 180, 2 * M_PI);
 
     // Calculate RA and Dec
-    double dec = latitude;
-    double ra = longitude + st;
+    double dec = latitude_rad; // radians
+    double ra = fmod(longitude_rad + st, 2 * M_PI); // radians
 
     // Ensure RA and Dec are within allowed range
     while (dec < -M_PI) dec += 2 * M_PI;
@@ -357,7 +353,7 @@ void get_zenith_position(double latitude, double longitude, double julian_date,
 
 //! sun_pos_approx - Calculate an estimate of the J2000.0 RA and Decl of the Sun at a particular Unix time.
 //! See Jean Meeus, Astronomical Algorithms, pp 163-4
-//! \param [in] julian_date - Julian date of query
+//! \param [in] julian_date - Julian date of query (TT)
 //! \param [out] ra_j2000_out - Right ascension, J2000.0, hours
 //! \param [out] dec_j2000_out - Declination, J2000.0, degrees
 void sun_pos_approx(const double julian_date, double *ra_j2000_out, double *dec_j2000_out) {
@@ -388,8 +384,8 @@ void sun_pos_approx(const double julian_date, double *ra_j2000_out, double *dec_
     ra_dec_to_j2000(ra_epoch, dec_epoch, jd, &ra_j2000, &dec_j2000);
 
     // Ensure right ascension is in the range 0-24 hours
-    double ra_j2000_hours = ra_j2000 * 12 / M_PI;
-    double dec_j2000_deg = dec_j2000 * 180 / M_PI;
+    double ra_j2000_hours = fmod(ra_j2000 * 12 / M_PI, 24);
+    const double dec_j2000_deg = dec_j2000 * 180 / M_PI;
     while (ra_j2000_hours < 0) {
         ra_j2000_hours += 24;
     }

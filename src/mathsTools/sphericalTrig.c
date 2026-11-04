@@ -83,7 +83,7 @@ double angDist_RADec(const double ra0, const double dec0, const double ra1, cons
 //! \param [in] dec2 - The declination of the second point, radians
 //! \return - Position angle, radians, relative to (RA1, Dec1)
 
-double position_angle(double ra1, double dec1, double ra2, double dec2) {
+double position_angle(const double ra1, const double dec1, const double ra2, const double dec2) {
     const double a[3] = {
         cos(ra2) * cos(dec2),
         sin(ra2) * cos(dec2),
@@ -131,7 +131,7 @@ void inv_position_angle(const double ra1, const double dec1, const double pa, co
 //! \param [in] in - Vector to rotate
 //! \param [in] theta - The angle to rotate around the z axis (radians)
 
-void rotate_xy(double *out, const double *in, double theta) {
+void rotate_xy(double *out, const double *in, const double theta) {
     double t[3];
     memcpy(t, in, 3 * sizeof(double));
     out[0] = t[0] * cos(theta) + t[1] * -sin(theta);
@@ -144,7 +144,7 @@ void rotate_xy(double *out, const double *in, double theta) {
 //! \param [in] in - Vector to rotate
 //! \param [in] theta - The angle to rotate around the y axis (radians)
 
-void rotate_xz(double *out, const double *in, double theta) {
+void rotate_xz(double *out, const double *in, const double theta) {
     double t[3];
     memcpy(t, in, 3 * sizeof(double));
     out[0] = t[0] * cos(theta) + t[2] * -sin(theta);
@@ -160,11 +160,12 @@ void rotate_xz(double *out, const double *in, double theta) {
 //! \param [in] ra0 - The right ascension of the zenith (radians)
 //! \param [in] dec0 - The declination of the zenith (radians)
 
-void make_zenithal(double *zenith_angle, double *azimuth, double ra, double dec, double ra0, double dec0) {
+void make_zenithal(double *zenith_angle, double *azimuth, const double ra, const double dec, const double ra0,
+                   const double dec0) {
     double altitude;
-    double x = cos(ra) * cos(dec);
-    double y = sin(ra) * cos(dec);
-    double z = sin(dec);
+    const double x = cos(ra) * cos(dec);
+    const double y = sin(ra) * cos(dec);
+    const double z = sin(dec);
     double a[3] = {x, y, z};
     rotate_xy(a, a, -ra0);
     rotate_xz(a, a, (M_PI / 2) - dec0);
@@ -184,7 +185,7 @@ void make_zenithal(double *zenith_angle, double *azimuth, double ra, double dec,
 //! \param [in] point_count - The number of points to average
 
 void find_mean_position(double *ra_out, double *dec_out, const double *ra_list, const double *dec_list,
-                        int point_count) {
+                        const int point_count) {
     int i;
     double x_sum = 0, y_sum = 0, z_sum = 0;
 
@@ -196,7 +197,7 @@ void find_mean_position(double *ra_out, double *dec_out, const double *ra_list, 
     }
 
     // Work out the magnitude of the centroid vector
-    double mag = sqrt(gsl_pow_2(x_sum) + gsl_pow_2(y_sum) + gsl_pow_2(z_sum));
+    const double mag = sqrt(gsl_pow_2(x_sum) + gsl_pow_2(y_sum) + gsl_pow_2(z_sum));
 
     // Convert the Cartesian coordinates into RA and Dec
     *dec_out = asin(z_sum / mag);

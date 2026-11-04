@@ -39,7 +39,7 @@
 //! \param [in] x1 - X coordinate of end of arrow (Cairo pixels)
 //! \param [in] y1 - Y coordinate of end of arrow (Cairo pixels)
 
-void draw_arrow(chart_config *s, const double lw, const int head_start, const int head_end,
+void draw_arrow(const chart_config *s, const double lw, const int head_start, const int head_end,
                 const double x0, const double y0, const double x1, const double y1) {
     double x_start, y_start, x_end, y_end, direction;
 
@@ -133,14 +133,14 @@ void draw_arrow(chart_config *s, const double lw, const int head_start, const in
 //! \param [in] lw - The line width to use when stroking the arrow stalk. In units of line_width_base.
 //! \param [in] head_start - Boolean (0 or 1) indicating whether to put an arrow head at (x0, y0)
 //! \param [in] head_end - Boolean (0 or 1) indicating whether to put an arrow head at (x1, y1)
-//! \param [in] x_list - List of X coordinates of points along the arrow
-//! \param [in] y_list - List of Y coordinates of points along the arrow
+//! \param [in] x_pixels - List of X coordinates of points along the arrow
+//! \param [in] y_pixels - List of Y coordinates of points along the arrow
 //! \param [in] theta - List of direction of travel at each point along the arrow
 //! \param [in] index_start - Index within array for the start of the arrow (inclusive of this index)
 //! \param [in] index_end - Index within array for the end of the arrow (inclusive of this index)
 
 void draw_thick_arrow_segment(
-        chart_config *s, const double lw, const int head_start, const int head_end,
+        const chart_config *s, const double lw, const int head_start, const int head_end,
         const double *x_pixels, const double *y_pixels, const double *theta,
         const int index_start, const int index_end) {
 
@@ -238,8 +238,11 @@ void draw_thick_arrow_segment(
 //! \param [in|out] y_list - The list of y coordinates along the path; Cairo pixels
 //! \param [in|out] theta_list - The list of position angles of travel along the path; Cairo pixels
 //! \param [in] distance - The number of pixels by which the arrow should be extended
+//! \param [in] theta_end - The direction of travel beyond the end of the path, if known. If NaN, the direction is
+//! estimated from the last few points along the path.
 
-void arrow_path_extend(int *path_len, double *x_list, double *y_list, double *theta_list, const double distance) {
+void arrow_path_extend(int *path_len, double *x_list, double *y_list, double *theta_list, const double distance,
+                       const double theta_end) {
     // Fetch the index of the last point in the arrow. Return if there is no last point
     const int i_last = (*path_len) - 1;
     if (i_last < 0) return;
@@ -259,8 +262,9 @@ void arrow_path_extend(int *path_len, double *x_list, double *y_list, double *th
     }
     const double theta0 = atan2(y_last - y_list[i0], x_last - x_list[i0]);
 
-    // Select which direction vector to use
-    double theta_this = theta0;
+    // Select which direction vector to use. Prefer the known direction of travel beyond the end of the path.
+    double theta_this = theta_end;
+    if (!gsl_finite(theta_this)) theta_this = theta0;
     if (!gsl_finite(theta_this)) theta_this = theta_last;
 
     // Check that last point is not null
@@ -330,9 +334,12 @@ void arrow_path_retract(int *path_len, const double *x_list, const double *y_lis
 //! \param [in] y_list - List of Y coordinates of points along the arrow
 //! \param [in] theta - List of direction of travel at each point along the arrow
 //! \param [in] point_count - Number of points along the arrow
+//! \param [in] theta_end - Direction of travel beyond the last point along the arrow, used to orient the arrow head
+//! at the end. If NaN, the direction is estimated from the last few points along the arrow.
 
-void draw_thick_arrow(chart_config *s, const double lw, const int head_start, const int head_end,
-                      const double *x_list, const double *y_list, const double *theta, const int point_count) {
+void draw_thick_arrow(const chart_config *s, const double lw, const int head_start, const int head_end,
+                      const double *x_list, const double *y_list, const double *theta, const int point_count,
+                      const double theta_end) {
     // Convert line width to pixels
     const double lw_norm = lw * s->line_width_base;
 
@@ -403,7 +410,7 @@ void draw_thick_arrow(chart_config *s, const double lw, const int head_start, co
     // Extend the end of the arrow beyond the last data point
     {
         const double distance = lw_norm * 8;
-        arrow_path_extend(&x_pixels_length, x_pixels, y_pixels, theta_pixels, distance);
+        arrow_path_extend(&x_pixels_length, x_pixels, y_pixels, theta_pixels, distance, theta_end);
     }
 
     // Loop along arrow path looking for segments that are separated by NaN segments

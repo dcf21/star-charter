@@ -24,19 +24,21 @@
 
 #include <stdio.h>
 
-double get_float(const char *str, int *Nchars);
+int get_digit(char c);
+
+double get_float(const char *str, int *n_chars);
 
 int valid_float(const char *str, int *end);
 
-char *numeric_display(double in, int N, int sigFig, int latex);
+char *numeric_display(double in, int N, int sig_fig, int latex);
 
 unsigned char double_equal(double a, double b);
 
-void file_readline(FILE *file, char *output);
+void file_readline(FILE *file, char *output, int max_length);
 
 void get_word(char *out, const char *in, int max);
 
-char *next_word(char *in);
+const char *next_word(const char *in);
 
 char *friendly_time_string();
 
@@ -50,13 +52,15 @@ char *str_underline(const char *in, char *out);
 
 char *str_slice(const char *in, char *out, int start, int end);
 
-char *str_comma_separated_list_scan(char **inscan, char *out);
+char *str_comma_separated_list_scan(const char **in_scan, char *out, size_t out_size);
 
 int str_cmp_no_case(const char *a, const char *b);
 
-void readConfig_fetchKey(char *line, char *out);
+void readConfig_fetchKey(const char *line, char *out);
 
-void readConfig_fetchValue(char *line, char *out);
+void readConfig_fetchValue(const char *line, char *out);
+
+void split_file_path(char **out_path, char **out_file, const char *in_path);
 
 #endif
 

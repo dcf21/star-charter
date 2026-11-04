@@ -40,6 +40,10 @@ typedef struct {
 
     // Value indicating vertical alignment: -1 (bottom), 0 (middle) or 1 (top)
     int v_align;
+
+    // Penalty for placing the label here, added to the position's score when choosing between acceptable positions.
+    // A large value means the position is only used if no unpenalised position is acceptable. Zero if omitted.
+    double penalty;
 } label_position;
 
 typedef struct {
@@ -55,11 +59,18 @@ typedef struct {
     int make_background;
     double extra_margin;
     double priority;
+    int must_display; // Boolean: display this label even if it collides with others or goes off the edge of the plot
+    int add_to_collision_map; // Boolean: add this label to the collision map, so later labels avoid it
+    int buffer_index; // The order in which this label was buffered; used to sort labels with equal priority
 } label_buffer_item;
 
 typedef struct {
     double x_min, x_max, y_min, y_max;
 } exclusion_region;
+
+typedef struct {
+    double x0, y0, x1, y1;
+} exclusion_line;
 
 typedef struct {
     list *x_labels, *x2_labels, *y_labels, *y2_labels;
@@ -68,17 +79,19 @@ typedef struct {
     int labels_buffer_counter;
     exclusion_region *exclusion_regions;
     int exclusion_region_counter;
+    exclusion_line *exclusion_lines;
+    int exclusion_line_counter;
 } cairo_page;
 
 void cairo_init(cairo_page *p, chart_config *s);
 
-void plot_background_image(chart_config *s);
+void plot_background_image(const chart_config *s);
 
-void move_to_next_page(chart_config *s);
+void move_to_next_page(const chart_config *s);
 
-void chart_edge_line_path(chart_config *s, double bleed_margin);
+void chart_edge_line_path(const chart_config *s, double bleed_margin);
 
-void draw_chart_edge_line(chart_config *s);
+void draw_chart_edge_line(const chart_config *s);
 
 void draw_chart_edging(cairo_page *p, chart_config *s);
 

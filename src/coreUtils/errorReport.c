@@ -30,7 +30,8 @@
 #include "errorReport.h"
 
 // Buffers used for preparing logging messages. Note that this is not at all thread-safe.
-static char temp_stringA[LSTR_LENGTH], temp_stringB[LSTR_LENGTH], temp_stringC[LSTR_LENGTH], temp_stringD[LSTR_LENGTH], temp_stringE[LSTR_LENGTH];
+static char temp_stringA[LSTR_LENGTH], temp_stringB[LSTR_LENGTH], temp_stringC[LSTR_LENGTH], temp_stringD[LSTR_LENGTH],
+        temp_stringE[LSTR_LENGTH];
 char temp_err_string[FNAME_LENGTH];
 
 //! stch_error - Output an error log message to stderr
@@ -52,7 +53,7 @@ void stch_error(char *msg) {
 //! \param [in] file - The source code file generating the fatal error
 //! \param [in] line - The source code line number generating the fatal error
 //! \param [in] msg - The error message to emit on stderr
-void stch_fatal(char *file, int line, char *msg) {
+void stch_fatal(const char *file, const int line, const char *msg) {
     char intro_line[FNAME_LENGTH];
     if (msg != temp_stringE) strcpy(temp_stringE, msg);
     snprintf(intro_line, FNAME_LENGTH, "Fatal error encountered in %s at line %d:", file, line);
@@ -64,7 +65,7 @@ void stch_fatal(char *file, int line, char *msg) {
 
 //! stch_warning - Emit a warning message to stderr
 //! \param [in] msg - Message to output
-void stch_warning(char *msg) {
+void stch_warning(const char *msg) {
     if (msg != temp_stringA) strcpy(temp_stringA, msg);
     if (DEBUG) {
         snprintf(temp_stringC, FNAME_LENGTH, "%s%s", "Warning: ", temp_stringA);
@@ -76,7 +77,7 @@ void stch_warning(char *msg) {
 
 //! stch_report - Output a report-level log message to stdout
 //! \param [in] msg  - Message to output
-void stch_report(char *msg) {
+void stch_report(const char *msg) {
     if (msg != temp_stringA) strcpy(temp_stringA, msg);
     if (DEBUG) {
         snprintf(temp_stringC, FNAME_LENGTH, "%s%s", "Reporting: ", temp_stringA);
@@ -100,7 +101,9 @@ void stch_log(char *msg) {
             stch_fatal(__FILE__, __LINE__, "Could not open log file to write.");
             exit(1);
         }
-        setvbuf(logfile, NULL, _IOLBF, 0); // Set log file to be line-buffered, so that log file is always up-to-date
+
+        // Set log file to be line-buffered, so that log file is always up-to-date
+        setvbuf(logfile, NULL, _IOLBF, 0);
     }
 
     if (msg != temp_stringD) strcpy(temp_stringD, msg);
@@ -113,10 +116,10 @@ void stch_log(char *msg) {
 //! \param [in] size - The size of each data structure we are to read
 //! \param [in] n_requested - The number of data structures to read
 //! \param [in] stream - The FILE stream to read data from
-//! \param [in] filename - The filename of the stream we are reading (used to produce helpful error messages)
+//! \param [in] input_filename - The filename of the stream we are reading (used to produce helpful error messages)
 //! \param [in] source_file - The source code file requesting this read (used to produce helpful error messages)
 //! \param [in] source_line - The source code line number requesting this read (used to produce helpful error messages)
-void dcf_fread(void *ptr, size_t size, size_t n_requested, FILE *stream,
+void dcf_fread(void *ptr, const size_t size, const size_t n_requested, FILE *stream,
                const char *input_filename, const char *source_file, const int source_line) {
     const size_t items_read = fread(ptr, size, n_requested, stream);
     if (items_read != n_requested) {

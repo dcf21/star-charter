@@ -315,7 +315,8 @@ Offset of orbital elements table = %ld.\n\
 //! \param [in] object_index - Index of the object within the set of orbital elements.
 //! \param [in] name - The name(s) for this object.
 
-void orbitalElements_binary_setObjectName(orbitalElementSet *set, int object_index, objectNames *name) {
+void orbitalElements_binary_setObjectName(const orbitalElementSet *set, const int object_index,
+                                          const objectNames *name) {
     // Check <object_index> is within range
     if ((object_index < 0) || (object_index >= set->max_objects)) {
         char buffer[LSTR_LENGTH];
@@ -348,7 +349,7 @@ void orbitalElements_binary_setObjectName(orbitalElementSet *set, int object_ind
 //! \param [in] set - Descriptor for the set of orbital elements to be queried.
 //! \param [in] object_index - Index of the object within the set of orbital elements.
 
-int orbitalElements_binary_getSecureFlag(orbitalElementSet *set, int object_index) {
+int orbitalElements_binary_getSecureFlag(const orbitalElementSet *set, const int object_index) {
     int output = -123456;
 
     // Check <object_index> is within range
@@ -396,7 +397,7 @@ int orbitalElements_binary_getSecureFlag(orbitalElementSet *set, int object_inde
 //! \param [in] object_index - Index of the object within the set of orbital elements.
 //! \param [in] secure_flag - Boolean flag indicating whether this object has a secure orbit.
 
-void orbitalElements_binary_setSecureFlag(orbitalElementSet *set, int object_index, int secure_flag) {
+void orbitalElements_binary_setSecureFlag(const orbitalElementSet *set, const int object_index, const int secure_flag) {
     // Check <object_index> is within range
     if ((object_index < 0) || (object_index >= set->max_objects)) {
         char buffer[LSTR_LENGTH];
@@ -438,7 +439,7 @@ void orbitalElements_binary_setSecureFlag(orbitalElementSet *set, int object_ind
 //! \param [in] set - Descriptor for the set of orbital elements to be queried.
 //! \param [in] object_index - Index of the object within the set of orbital elements.
 
-int orbitalElements_binary_getEpochCount(orbitalElementSet *set, int object_index) {
+int orbitalElements_binary_getEpochCount(const orbitalElementSet *set, const int object_index) {
     int output = -123456;
 
     // Check <object_index> is within range
@@ -486,7 +487,7 @@ int orbitalElements_binary_getEpochCount(orbitalElementSet *set, int object_inde
 //! \param [in] object_index - Index of the object within the set of orbital elements.
 //! \param [in] epoch_count - Count of epochs.
 
-void orbitalElements_binary_setEpochCount(orbitalElementSet *set, int object_index, int epoch_count) {
+void orbitalElements_binary_setEpochCount(const orbitalElementSet *set, const int object_index, const int epoch_count) {
     // Check <object_index> is within range
     if ((object_index < 0) || (object_index >= set->max_objects)) {
         char buffer[LSTR_LENGTH];
@@ -529,8 +530,8 @@ void orbitalElements_binary_setEpochCount(orbitalElementSet *set, int object_ind
 //! \param [in] buffer_size - The maximum number of <orbitalElements> structures which can be written to <output>.
 //! \return - The number of <orbitalElements> structures returned.
 
-int orbitalElements_binary_getElements(orbitalElementSet *set, int object_index,
-                                       orbitalElements *output, int buffer_size) {
+int orbitalElements_binary_getElements(const orbitalElementSet *set, const int object_index,
+                                       orbitalElements *output, const int buffer_size) {
     // Check <object_index> is within range
     if ((object_index < 0) || (object_index >= set->max_objects)) {
         char buffer[LSTR_LENGTH];
@@ -575,8 +576,8 @@ int orbitalElements_binary_getElements(orbitalElementSet *set, int object_index,
 //! \param [in] output - Storage space from which to read the <orbitalElements> structures to write to disk.
 //! \param [in] element_count - The number of <orbitalElements> structures in <output> (at various epochs).
 
-void orbitalElements_binary_writeElements(orbitalElementSet *set, int object_index,
-                                          orbitalElements *output, int element_count) {
+void orbitalElements_binary_writeElements(const orbitalElementSet *set, const int object_index,
+                                          const orbitalElements *output, const int element_count) {
     // Check <object_index> is within range
     if ((object_index < 0) || (object_index >= set->max_objects)) {
         char buffer[LSTR_LENGTH];
@@ -614,7 +615,8 @@ void orbitalElements_binary_writeElements(orbitalElementSet *set, int object_ind
 //! \param [in] object_index - Index of the object within the set of orbital elements.
 //! \param [in] elements - The <orbitalElements> structure to append to the array of epochs available for this object.
 
-void orbitalElements_binary_appendElements(orbitalElementSet *set, int object_index, orbitalElements *elements) {
+void orbitalElements_binary_appendElements(orbitalElementSet *set, const int object_index,
+                                           const orbitalElements *elements) {
     // Look up how many sets of orbital elements we already have for this object
     const int epoch_count = orbitalElements_binary_getEpochCount(set, object_index);
 
@@ -667,7 +669,7 @@ void orbitalElements_binary_appendElements(orbitalElementSet *set, int object_in
 //! \param [in] epoch - The epoch to search for within the existing orbital elements.
 //! \return - Boolean flag indicating whether this epoch is already present.
 
-int orbitalElements_binary_epochExists(orbitalElementSet *set, int object_index, double epoch) {
+int orbitalElements_binary_epochExists(const orbitalElementSet *set, const int object_index, const double epoch) {
     // Create a temporary workspace for fetching a single object's elements
     const int buffer_size = set->epoch_max_count;
     orbitalElements *buffer = (orbitalElements *) malloc(buffer_size * sizeof(orbitalElements));
@@ -790,11 +792,11 @@ int orbitalElements_sortByEpoch(const void *p, const void *q) {
 }
 
 //! orbitalElements_readAsciiLine_planets - Read a line of an ASCII file containing orbital elements for planets
-//! @param line [in] - The line of text containing the orbital elements
-//! @param set [in|out] - The descriptor for the set of orbital elements we are reading
-//! @param output [out] - The orbital elements that we read
-//! @param name [out] - The name of the object that we read
-//! @param name2 [out] - The alternative name of the object that we read
+//! @param [in] line - The line of text containing the orbital elements
+//! @param [in|out] set - The descriptor for the set of orbital elements we are reading
+//! @param [out] output - The orbital elements that we read
+//! @param [out] name - The name of the object that we read
+//! @param [out] name2 - The alternative name of the object that we read
 //! @return - The number of objects we read (0 or 1)
 
 int orbitalElements_readAsciiLine_planets(const char *line, orbitalElementSet *set, orbitalElements *output,
@@ -886,11 +888,11 @@ int orbitalElements_readAsciiLine_planets(const char *line, orbitalElementSet *s
 }
 
 //! orbitalElements_readAsciiLine_asteroids - Read a line of an ASCII file containing orbital elements for asteroids
-//! @param line [in] - The line of text containing the orbital elements
-//! @param set [in|out] - The descriptor for the set of orbital elements we are reading
-//! @param output [out] - The orbital elements that we read
-//! @param name [out] - The name of the object that we read
-//! @param name2 [out] - The alternative name of the object that we read
+//! @param [in] line - The line of text containing the orbital elements
+//! @param [in|out] set - The descriptor for the set of orbital elements we are reading
+//! @param [out] output - The orbital elements that we read
+//! @param [out] name - The name of the object that we read
+//! @param [out] name2 - The alternative name of the object that we read
 //! @return - The number of objects we read (0 or 1)
 
 int orbitalElements_readAsciiLine_asteroids(const char *line, orbitalElementSet *set, orbitalElements *output,
@@ -986,11 +988,11 @@ int orbitalElements_readAsciiLine_asteroids(const char *line, orbitalElementSet 
 }
 
 //! orbitalElements_readAsciiLine_comets - Read a line of an ASCII file containing orbital elements for comets
-//! @param line [in] - The line of text containing the orbital elements
-//! @param set [in|out] - The descriptor for the set of orbital elements we are reading
-//! @param output [out] - The orbital elements that we read
-//! @param name [out] - The name of the object that we read
-//! @param name2 [out] - The alternative name of the object that we read
+//! @param [in] line - The line of text containing the orbital elements
+//! @param [in|out] set - The descriptor for the set of orbital elements we are reading
+//! @param [out] output - The orbital elements that we read
+//! @param [out] name - The name of the object that we read
+//! @param [out] name2 - The alternative name of the object that we read
 //! @return - The number of objects we read (0 or 1)
 
 int orbitalElements_readAsciiLine_comets(const char *line, orbitalElementSet *set, orbitalElements *output,
@@ -1228,7 +1230,7 @@ void orbitalElements_readAsciiDataFiles(orbitalElementSet *set) {
 
     // Start writing the binary output file
     {
-        int status = orbitalElements_startWritingBinaryData(set);
+        const int status = orbitalElements_startWritingBinaryData(set);
         if (status) return;
     }
 
@@ -1405,7 +1407,7 @@ int orbitalElements_readBinaryData(orbitalElementSet *set) {
 
         if (DEBUG) {
             char msg[LSTR_LENGTH], buffer[FNAME_LENGTH];
-            time_t t = (time_t) set->file_creation_epoch;
+            const time_t t = (time_t) set->file_creation_epoch;
 
             sprintf(msg, "Elements for <%ss> created on <%s> at <%s> using software version <%s>",
                     set->object_type, set->file_creation_hostname,
@@ -1515,6 +1517,8 @@ void orbitalElements_planets_init() {
 }
 
 //! orbitalElements_asteroids_init - Make sure that asteroid orbital elements are initialised, in thread-safe fashion
+//! \param [in] load_names - Boolean flag indicating whether to also load the asteroids' names, so that they can be
+//! searched by name
 
 void orbitalElements_asteroids_init(const int load_names) {
 #pragma omp critical (asteroids_init)
@@ -1588,7 +1592,7 @@ int orbitalElements_fetch(const int set_index, const int object_index, const dou
         // Logging update
         if (DEBUG) {
             char msg[LSTR_LENGTH], t_str[FNAME_LENGTH];
-            time_t t = (time_t) unix_from_jd(buffer[0].epochOsculation);
+            const time_t t = (time_t) unix_from_jd(buffer[0].epochOsculation);
             sprintf(msg, "%d epochs available. Using first epoch_requested: <%s>.",
                     n, str_strip(ctime(&t), t_str));
             ephem_log(msg);
@@ -1819,7 +1823,7 @@ void orbitalElements_computeXYZ_fromElements(const orbitalElements *orbital_elem
 //! \param [out] y - The y position of the object relative to the Sun (in AU; ICRF; points to RA=6h)
 //! \param [out] z - The z position of the object relative to the Sun (in AU; ICRF; points to NCP)
 
-void orbitalElements_computeXYZ(int body_id, double jd, double *x, double *y, double *z) {
+void orbitalElements_computeXYZ(const int body_id, const double jd, double *x, double *y, double *z) {
     orbitalElements orbital_elements_0 = orbitalElements_nullOrbitalElements();
     orbitalElements orbital_elements_1 = orbitalElements_nullOrbitalElements();
     double weight_0 = 0;
@@ -2125,6 +2129,8 @@ void orbitalElements_computeEphemeris(int bodyId, const double jd, double *x, do
                       do_topocentric_correction, topocentric_latitude, topocentric_longitude);
 }
 
+//! orbitalElements_shutdown - Free all memory and close all files used by the orbital element databases
+
 void orbitalElements_shutdown() {
     if (planet_database.object_names != NULL) free(planet_database.object_names);
     if (asteroid_database.object_names != NULL) free(asteroid_database.object_names);
@@ -2155,8 +2161,8 @@ void orbitalElements_shutdown() {
     comet_database.ready = 0;
 }
 
-//! orbitalElements_searchByEphemerisName - Search for an object's integer bodyId from its name
-//! @param name [in] - The name of the object to search for
+//! orbitalElements_searchBodyIdByObjectName - Search for an object's integer bodyId from its name
+//! @param [in] name_in - The name of the object to search for
 //! @return - The bodyId of the matching object, or -1 for no match
 
 int orbitalElements_searchBodyIdByObjectName(const char *name_in) {

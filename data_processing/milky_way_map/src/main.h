@@ -38,9 +38,4 @@
 #define H_SIZE_MAP2  ((int)(360/(RESOLUTION_2)))
 #define V_SIZE_MAP2  ((int)(100/(RESOLUTION_2)))
 
-typedef struct {
-    unsigned char C[V_SIZE_MAP1][H_SIZE_MAP1];
-} dataArray;
-
 #endif
-

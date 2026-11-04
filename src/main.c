@@ -50,8 +50,8 @@ static const char *const usage[] = {
 //! Main entry point for rendering a single star chart, or a sequence of star charts, as described in a configuration
 //! file. On the command line, the user should either supply a single filename for a configuration file to read, or
 //! else the configuration is expected to be supplied on stdin.
-//! \param argc - Command line arguments
-//! \param argv - Command line arguments
+//! \param [in] argc - Command line arguments
+//! \param [in] argv - Command line arguments
 //! \return - Exit status
 
 int main(int argc, const char **argv) {

@@ -37,18 +37,18 @@ int ephemerides_fetch(ephemeris **ephemeris_data_out, distance_sort **ephemeris_
 
 void ephemerides_free(chart_config *s);
 
-void ephemerides_autoscale_show_config(chart_config *s);
+void ephemerides_autoscale_show_config(const chart_config *s);
 
 void ephemerides_autoscale_plot(chart_config *s, int total_ephemeris_points);
 
 void ephemerides_add_manual_text_labels(chart_config *s);
 
-void ephemerides_add_equally_spaced_text_labels(chart_config *s);
+void ephemerides_add_equally_spaced_text_labels(const chart_config *s);
 
-void ephemerides_add_automatic_text_labels(chart_config *s);
+void ephemerides_add_automatic_text_labels(const chart_config *s);
 
 void plot_ephemeris(chart_config *s, line_drawer *ld, cairo_page *page, int trace_num);
 
-double draw_ephemeris_table(chart_config *s, double legend_y_pos, int draw_output, double *width_out);
+double draw_ephemeris_table(const chart_config *s, double legend_y_pos, int draw_output, double *width_out);
 
 #endif

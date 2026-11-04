@@ -22,7 +22,6 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#include <ctype.h>
 #include <math.h>
 
 #include <gsl/gsl_math.h>
@@ -30,6 +29,7 @@
 #include "astroGraphics/starListReader.h"
 #include "coreUtils/asciiDouble.h"
 #include "coreUtils/errorReport.h"
+#include "mathsTools/precession.h"
 #include "mathsTools/projection.h"
 #include "settings/chart_config.h"
 
@@ -83,7 +83,7 @@ FILE *open_binary_star_catalogue() {
 }
 
 //! read_binary_star_catalogue_headers - Read the data contained in the header of the binary star catalogue
-//! \param file - File handle to read the header from
+//! \param [in] file - File handle to read the header from
 //! \return - A <tiling_information> structure
 tiling_information read_binary_star_catalogue_headers(FILE *file) {
     // Read from the beginning of the file
@@ -107,8 +107,8 @@ tiling_information read_binary_star_catalogue_headers(FILE *file) {
 }
 
 //! write_binary_star_catalogue_headers - Write the data contained in the header of the binary star catalogue
-//! \param tiles - A <tiling_information> structure to write out
-//! \param out - File handle to write the headers to
+//! \param [in] tiles - A <tiling_information> structure to write out
+//! \param [in] out - File handle to write the headers to
 void write_binary_star_catalogue_headers(const tiling_information *tiles, FILE *out) {
     // Write to the beginning of the file
     fseek(out, 0, SEEK_SET);
@@ -123,7 +123,7 @@ void write_binary_star_catalogue_headers(const tiling_information *tiles, FILE *
 }
 
 //! Free up the storage used by a <tiling_information> structure
-//! \param tiles - A <tiling_information> structure to free
+//! \param [in|out] tiles - A <tiling_information> structure to free
 void free_binary_star_catalogue_headers(tiling_information *tiles) {
     if (tiles->tile_level_start_index != NULL) {
         free(tiles->tile_level_start_index);
@@ -136,12 +136,16 @@ void free_binary_star_catalogue_headers(tiling_information *tiles) {
 }
 
 //! test_if_tile_in_field_of_view - Test if a particular tile is visible within the field of view of a chart
-//! \param s - The chart we are determining field of view for
-//! \param level - Tiling level index
-//! \param ra_index - The RA tile index within tiling level <level>
-//! \param dec_index - The Dec tile index within tiling level <level>
+//! \param [in] s - The chart we are determining field of view for
+//! \param [in] level - Tiling level index
+//! \param [in] ra_index - The RA tile index within tiling level <level>
+//! \param [in] dec_index - The Dec tile index within tiling level <level>
 //! \return - Boolean flag indicating whether we need to plot stars from within this tile
-int test_if_tile_in_field_of_view(chart_config *s, int level, int ra_index, int dec_index) {
+int test_if_tile_in_field_of_view(const chart_config *s, const int level, const int ra_index, const int dec_index) {
+    // Fetch the centre of the field-of-view in J2000 coordinates
+    double ra0_final_j2000, dec0_final_j2000;
+    ra_dec_switch_epoch(s->ra_dec_epoch, epoch_j2000, s->ra0_final, s->dec0_final, &ra0_final_j2000, &dec0_final_j2000);
+
     // Does this tile's sky area fall within field of view?
     const double ra_min = ra_index * (2 * M_PI) / object_tilings[level].ra_bins;
     const double ra_max = ra_min + (2 * M_PI) / object_tilings[level].ra_bins;
@@ -149,8 +153,8 @@ int test_if_tile_in_field_of_view(chart_config *s, int level, int ra_index, int 
     const double dec_max = dec_min + M_PI / object_tilings[level].dec_bins;
 
     // Does centre of field of view fall within this tile?
-    if ((s->ra0_final >= ra_min) && (s->ra0_final <= ra_max) &&
-        (s->dec0_final >= dec_min) && (s->dec0_final <= dec_max)) {
+    if ((ra0_final_j2000 >= ra_min) && (ra0_final_j2000 <= ra_max) &&
+        (dec0_final_j2000 >= dec_min) && (dec0_final_j2000 <= dec_max)) {
         return 1;
     }
 
@@ -161,7 +165,7 @@ int test_if_tile_in_field_of_view(chart_config *s, int level, int ra_index, int 
             double ra, dec;
             const double x = (i - 0.5) * s->wlin;
             const double y = (j - 0.5) * s->aspect * s->wlin;
-            inv_plane_project(&ra, &dec, s, x, y);
+            inv_plane_project(&ra, &dec, epoch_j2000, s, x, y);
 
             // Does this corner fall within this tile?
             if ((ra >= ra_min) && (ra <= ra_max) && (dec >= dec_min) && (dec <= dec_max)) return 1;
@@ -174,7 +178,7 @@ int test_if_tile_in_field_of_view(chart_config *s, int level, int ra_index, int 
             double x, y;
             const double ra = (ra_min * (steps - i) + ra_max * i) / steps;
             const double dec = (dec_min * (steps - i) + dec_max * i) / steps;
-            plane_project(&x, &y, s, ra, dec, 0);
+            plane_project(&x, &y, s, ra, dec, epoch_j2000, 0);
 
             // Include this tile if this corner falls inside the plot area
             if (gsl_finite(x) && gsl_finite(y) &&
@@ -189,7 +193,7 @@ int test_if_tile_in_field_of_view(chart_config *s, int level, int ra_index, int 
 }
 
 //! copy_name - Copy a string into a static character buffer where we can edit it.
-//! \param in - Input string
+//! \param [in] in - Input string
 //! \return - Output copy of string
 static char *copy_name(const char *in) {
     int i;
@@ -200,7 +204,7 @@ static char *copy_name(const char *in) {
 }
 
 //! read_star_definition_from_ascii - Extract information about a star from a line of text
-//! \param line - The ASCII entry for the star
+//! \param [in] line - The ASCII entry for the star
 //! \return - A star_definition structure
 static star_definition read_star_definition_from_ascii(const char *line) {
     const char *scan = line;
@@ -244,8 +248,8 @@ static star_definition read_star_definition_from_ascii(const char *line) {
 }
 
 //! calculate_bin_number - Calculate which tile this star should be put into
-//! \param sd - The star_definition for this star
-//! \param tile_level_start_index - The starting position for the tiles within each level of the hierarchy
+//! \param [in] sd - The star_definition for this star
+//! \param [in] tile_level_start_index - The starting position for the tiles within each level of the hierarchy
 //! \return - Integer offset within <tile_info> array
 static int calculate_bin_number(const star_definition sd, const int *tile_level_start_index) {
     for (int level = 0; object_tilings[level].ra_bins > 0; level++)
@@ -304,7 +308,7 @@ void star_list_to_binary() {
             file_readline(in, line, sizeof line);
 
             // Read star's information from ASCII text
-            star_definition sd = read_star_definition_from_ascii(line);
+            const star_definition sd = read_star_definition_from_ascii(line);
             if (!gsl_finite(sd.ra)) continue;
 
             // Work out which bin this star should go into
@@ -357,7 +361,7 @@ void star_list_to_binary() {
             file_readline(in, line, sizeof line);
 
             // Read star's information from ASCII text
-            star_definition sd = read_star_definition_from_ascii(line);
+            const star_definition sd = read_star_definition_from_ascii(line);
             if (!gsl_finite(sd.ra)) continue;
 
             // Work out which bin this star should go into
@@ -367,8 +371,9 @@ void star_list_to_binary() {
             if (bin_number < 0) continue;
 
             // Work out where, in the file, this star belongs
-            unsigned int offset_within_file = tiles.tile_info[bin_number].file_position + stars_written[bin_number];
-            unsigned long int file_position =
+            const unsigned int offset_within_file =
+                    tiles.tile_info[bin_number].file_position + stars_written[bin_number];
+            const unsigned long int file_position =
                     tiles.file_stars_start_position + offset_within_file * sizeof(star_definition);
 
             // Write to correct position in file

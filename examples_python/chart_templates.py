@@ -120,7 +120,8 @@ colour_schemes: Final[Dict[str, Dict[str, dict]]] = {
             "ephemeris_label_col": "1,0.9,0.75",
             "ephemeris_arrow_col": "1,0.9,0.75",
             "constellations_capitalise": "1",
-            "constellations_label_shadow": "0"
+            "constellations_label_shadow": "0",
+            "constellation_sticks_line_width": 0.8,
         },
         'flat_background': {
             "galaxy_col": "0.337,0.547,0.820",
@@ -133,6 +134,55 @@ colour_schemes: Final[Dict[str, Dict[str, dict]]] = {
         },
         'moon_zoom_labelling': {
             "solar_system_label_col": "0,0,0"
+        }
+    },
+    'dusk': {
+        'global_settings': {
+            "galaxy_col": "0.35,0.42,0.65",
+            "galaxy_col0": "0.17,0.24,0.46",
+            'star_col': '1,1,1',
+            'grid_col': '0.4,0.45,0.6',
+            'ephemeris_col': '1,1,0.85',
+            "constellation_label_col": "0.8,0.75,0.95",
+            "dso_label_col": "1,1,1",
+            "twilight_zenith_col": "0.17,0.24,0.46",
+            "twilight_horizon_col": "0.84,0.69,0.64",
+            "star_label_col": "1,1,1",
+            "meteor_radiant_colour": "0.85,0.6,0.85",
+            "horizon_zenith_col": "1,1,0.6",
+            "dso_display_style": "fuzzy",
+            "horizon_cardinal_points_marker_col": "1,1,0.6",
+            "horizon_cardinal_points_labels_col": "1,1,0.6",
+            "horizon_cardinal_points_marker_elevate": "1",
+            "constellation_stick_col": "0.8,0.75,0.95",
+            "constellation_boundary_col": "0.5,0.5,0.7",
+            "dso_cluster_col": "0.9,0.9,0.9",
+            "dso_nebula_col": "0.9,0.9,0.9",
+            "dso_galaxy_col": "1,0.78,1",
+            "equator_col": "0.8,0.3,0.8",
+            "galactic_plane_col": "0,0.8,0.25",
+            "ecliptic_col": "1,1,0.7",
+            "ephemeris_label_col": "1,1,1",
+            "ephemeris_arrow_col": "1,0.9,0.75",
+            "solar_system_col": "1,1,0.95",
+            "solar_system_label_col": "1,1,1",
+            "constellations_capitalise": "1",
+            "constellations_label_shadow": "0",
+            "constellation_sticks_line_width": 0.8,
+        },
+        'flat_background': {
+            "galaxy_col": "0.17,0.24,0.46",
+            "galaxy_col0": "0.17,0.24,0.46",
+        },
+        'chart_bright_horizon': {
+            "twilight_horizon_col": "0.84,0.69,0.64"
+        },
+        'solar_system_colouring': {
+            "solar_system_col": "1,1,0.95",
+            "solar_system_label_col": "1,1,1"
+        },
+        'moon_zoom_labelling': {
+            "solar_system_label_col": "1,1,1"
         }
     }
 }

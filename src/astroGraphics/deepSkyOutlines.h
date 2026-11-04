@@ -29,6 +29,6 @@
 #include "vectorGraphics/lineDraw.h"
 #include "vectorGraphics/cairo_page.h"
 
-void plot_deep_sky_outlines(chart_config *s, cairo_page *page);
+void plot_deep_sky_outlines(const chart_config *s, const cairo_page *page);
 
 #endif

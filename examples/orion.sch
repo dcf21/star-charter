@@ -1,7 +1,7 @@
 # Demonstration configuration file to show the constellation of Orion
 # 
 # -------------------------------------------------
-# Copyright 2015-2025 Dominic Ford
+# Copyright 2015-2026 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -73,3 +73,15 @@ star_mag_labels=on
 mag_min=5
 dso_mag_min=8
 output_filename=output/orion_magnitudes.png
+
+# Johann Bayer's 1603 star atlas, Uranometria
+CHART
+dec_central=0
+angular_width=17.5
+mag_min=4
+dso_mag_min=5
+star_names=0
+constellation_sticks=0
+star_style=ancient
+output_filename=output/orion_ancient.png
+

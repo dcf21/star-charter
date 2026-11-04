@@ -26,12 +26,21 @@
 #include <string.h>
 #include <ctype.h>
 
+//! get_digit - Turn a numeric character into an int
+//! \param [in] c The character to convert
+//! \return The integer represented by the character
+
+int get_digit(const char c) {
+    if ((c >= '0') && (c <= '9')) return (c - '0');
+    return 0;
+}
+
 //! get_float - Extract a floating point number from a string
 //! \param [in] str The input string
-//! \param [out] Nchars Return the number of characters occupied by the float returned (optional)
+//! \param [out] n_chars Return the number of characters occupied by the float returned (optional)
 //! \return The floating point value extracted
 
-double get_float(const char *str, int *Nchars) {
+double get_float(const char *str, int *n_chars) {
     double accumulator = 0;
     int decimals = 0;
     unsigned char past_decimal_point = 0;
@@ -63,13 +72,13 @@ double get_float(const char *str, int *Nchars) {
 
     if (negative == 1) accumulator *= -1;                         /* Deals with negatives */
 
-    if ((str[pos] == 'e') || (str[pos] == 'E'))
+    if ((str[pos] == 'e') || (str[pos] == 'E') || (str[pos] == 'd') || (str[pos] == 'D'))
         accumulator *= pow(10.0, get_float(str + pos + 1, &pos2)); /* Deals with exponents */
 
     if (pos2 > 0) pos += (1 + pos2); // Add on characters taken up by exponent, including one for the 'e' character.
     if (pos == 0) pos = -1; // Alert the user that this was a blank string!
-    if (Nchars != NULL) *Nchars = pos;
-    return (accumulator);
+    if (n_chars != NULL) *n_chars = pos;
+    return accumulator;
 }
 
 //! valid_float - See whether candidate string is a valid float
@@ -112,39 +121,40 @@ int valid_float(const char *str, int *end) {
 }
 
 //! numeric_display - Render a string-representation of a double in either %f or %e formats
-//! \param in The floating point value to render
-//! \param N Choose one of four internal static char buffers to hold the result (N=0...3)
-//! \param SigFig The number of significant figures to display
-//! \param latex Boolean flag indicating whether we should produce LaTeX output (true) or human-readable output (false)
+//! \param [in] in The floating point value to render
+//! \param [in] N Choose one of four internal static char buffers to hold the result (N=0...3)
+//! \param [in] sig_fig The number of significant figures to display
+//! \param [in] latex Boolean flag indicating whether we should produce LaTeX output (true) or human-readable output
+//! (false)
 //! \return String-representation, contained in a static char buffer which may be overwritten by subsequent calls
 
-char *numeric_display(double in, int N, int sigFig, int latex) {
-    static char format[16], outputA[128], outputB[128], outputC[128], outputD[128];
+char *numeric_display(const double in, const int N, const int sig_fig, const int latex) {
+    static char format[16], output_a[128], output_b[128], output_c[128], output_d[128];
     double x, AccLevel;
     char *output;
-    int DecimalLevel, DPmax, i, j, k, l;
-    if (N == 0) output = outputA;
-    else if (N == 1) output = outputB;
-    else if (N == 2) output = outputC;
-    else output = outputD;
+    int decimal_level, dp_max, i, j, k, l;
+    if (N == 0) output = output_a;
+    else if (N == 1) output = output_b;
+    else if (N == 2) output = output_c;
+    else output = output_d;
     if ((fabs(in) < 1e10) && (fabs(in) > 1e-3)) {
         x = fabs(in);
-        AccLevel = x * (1.0 + pow(10, -sigFig));
-        DPmax = sigFig - log10(x);
-        for (DecimalLevel = 0; DecimalLevel < DPmax; DecimalLevel++)
-            if ((x - ((floor(x * pow(10, DecimalLevel)) / pow(10, DecimalLevel)) - x)) < AccLevel)break;
-        sprintf(format, "%%.%df", DecimalLevel);
-        sprintf(output, format, in);
+        AccLevel = x * (1.0 + pow(10, -sig_fig));
+        dp_max = (int) (sig_fig - log10(x));
+        for (decimal_level = 0; decimal_level < dp_max; decimal_level++)
+            if ((x - ((floor(x * pow(10, decimal_level)) / pow(10, decimal_level)) - x)) < AccLevel)break;
+        snprintf(format, 16, "%%.%df", decimal_level);
+        snprintf(output, 128, format, in);
     } else {
-        if (in == 0) { sprintf(output, "0"); }
+        if (in == 0) { strcpy(output, "0"); }
         else {
             x = fabs(in);
             x /= pow(10, (int) log10(x));
-            AccLevel = x * (1.0 + pow(10, -sigFig));
-            for (DecimalLevel = 0; DecimalLevel < sigFig; DecimalLevel++)
-                if ((x - ((floor(x * pow(10, DecimalLevel)) / pow(10, DecimalLevel)) - x)) < AccLevel)break;
-            sprintf(format, "%%.%de", DecimalLevel);
-            sprintf(output, format, in);
+            AccLevel = x * (1.0 + pow(10, -sig_fig));
+            for (decimal_level = 0; decimal_level < sig_fig; decimal_level++)
+                if ((x - ((floor(x * pow(10, decimal_level)) / pow(10, decimal_level)) - x)) < AccLevel)break;
+            snprintf(format, 16, "%%.%de", decimal_level);
+            snprintf(output, 128, format, in);
             if (latex) // Turn 1e10 into nice latex
             {
                 for (i = 0; ((output[i] != '\0') && (output[i] != 'e') && (output[i] != 'E')); i++);
@@ -178,41 +188,45 @@ char *numeric_display(double in, int N, int sigFig, int latex) {
 }
 
 //! double_equal - Test whether two floating-point values are approximately equal, to within one part in 10^7
-//! \param a First value
-//! \param b Second value
+//! \param [in] a First value
+//! \param [in] b Second value
 //! \return Boolean flag indicating equality
 
-unsigned char double_equal(double a, double b) {
+unsigned char double_equal(const double a, const double b) {
     if ((fabs(a) < 1e-100) && (fabs(b) < 1e-100)) return 1;
     if ((fabs(a - b) < fabs(1e-7 * a)) && (fabs(a - b) < fabs(1e-7 * b))) return 1;
     return 0;
 }
 
 //! file_readline - Read a line from a file into a character buffer, up until the next newline character. A maximum
-//! of MaxLength characters are read. The output character buffer is always null-terminated. The file handle is
-//! fast-forwarded to the next newline, or by MaxLength characters, whichever happens sooner.
-//! \param file The file handle to read from
-//! \param output The character buffer into which to write the characters read
-//! \param MaxLength The maximum number of characters to write to output, including null termination
+//! of <max_length> characters are read. The output character buffer is always null-terminated. The file handle is
+//! fast-forwarded to the next new-line, or by <max_length> characters, whichever happens sooner.
+//! \param [in] file The file handle to read from
+//! \param [out] output The character buffer into which to write the characters read
+//! \param [in] max_length The maximum number of characters to write to output, including null termination
 
-void file_readline(FILE *file, char *output) {
+void file_readline(FILE *file, char *output, const int max_length) {
     char c = '\x07';
-    char *outputscan = output;
+    char *output_scan = output;
+    int i = 0;
 
     while (((int) c != '\n') && (!feof(file)) && (!ferror(file)))
-        if ((fscanf(file, "%c", &c) >= 0) && (((int) c) > 31)) *(outputscan++) = c;
-    *(outputscan++) = '\0';
+        if ((fscanf(file, "%c", &c) >= 0) && ((((int) c) > 31) || (((int) c) < 0)) && (i < max_length - 2)) {
+            i++;
+            *(output_scan++) = c;
+        }
+    *output_scan = '\0';
 }
 
 //! get_word - Returns the first word from <in>, terminated by any whitespace. Returns a maximum of <max> characters.
-//! \param out The character buffer into which to write the extracted word. Always null terminated.
-//! \param in The input character stream
-//! \param max The maximum number of characters to write to out, including null termination.
+//! \param [out] out The character buffer into which to write the extracted word. Always null terminated.
+//! \param [in] in The input character stream
+//! \param [in] max The maximum number of characters to write to out, including null termination.
 
-void get_word(char *out, const char *in, int max) {
+void get_word(char *out, const char *in, const int max) {
     int count = 0;
-    while ((*in <= ' ') && (*in != '\0')) in++; /* Fast-forward over preceding whitespace */
-    while ((*in > ' ') && (count < (max - 1))) {
+    while ((*in <= ' ') && (*in > '\0')) in++; /* Fast-forward over preceding whitespace */
+    while (((*in > ' ') || (*in < '\0')) && (count < (max - 1))) {
         *(out++) = *(in++);
         count++;
     }
@@ -220,14 +234,14 @@ void get_word(char *out, const char *in, int max) {
 }
 
 //! next_word - Fast forward a character pointer over one word, and return pointer to next word.
-//! \param in The pointer to the character array we are to advance by one word
+//! \param [in] in The pointer to the character array we are to advance by one word
 //! \return The pointer to the first non-whitespace character of the second word in the input string
 
-char *next_word(char *in) {
-    while ((*in <= ' ') && (*in != '\0')) in++; /* Fast-forward over preceding whitespace */
-    while (*in > ' ') in++; /* Fast-forward over one word */
-    while ((*in <= ' ') && (*in != '\0')) in++; /* Fast-forward over whitespace before next word */
-    return (in); /* Return pointer to next word */
+const char *next_word(const char *in) {
+    while ((*in <= ' ') && (*in > '\0')) in++; /* Fast-forward over preceding whitespace */
+    while ((*in > ' ') || (*in < '\0')) in++; /* Fast-forward over one word */
+    while ((*in <= ' ') && (*in > '\0')) in++; /* Fast-forward over whitespace before next word */
+    return in; /* Return pointer to next word */
 }
 
 //! friendly_time_string - Return pointer to time string in standard format, stored in a static string buffer which will
@@ -248,9 +262,9 @@ char *friendly_time_string() {
 char *str_strip(const char *in, char *out) {
     char *scan = out;
     while ((*in <= ' ') && (*in > '\0')) in++;
-    while ((*in > '\0')) *(scan++) = *(in++);
+    while ((*in != '\0')) *(scan++) = *(in++);
     scan--;
-    while ((scan > out) && (*scan <= ' ')) scan--;
+    while ((scan > out) && (*scan <= ' ') && (*scan >= '\0')) scan--;
     *++scan = '\0';
     return out;
 }
@@ -302,7 +316,7 @@ char *str_underline(const char *in, char *out) {
 //! \param [in] end The character after the last one to copy into the slice
 //! \return Pointer to <out>
 
-char *str_slice(const char *in, char *out, int start, int end) {
+char *str_slice(const char *in, char *out, const int start, const int end) {
     char *scan = out;
     int pos = 0;
     while ((pos < start) && (in[pos] != '\0')) pos++;
@@ -312,22 +326,29 @@ char *str_slice(const char *in, char *out, int start, int end) {
 }
 
 //! str_comma_separated_list_scan - Extract the next item from a comma-separated list, and copy it to <out>
-//! \param inscan A pointer to the input string. This is advanced to point to the character after the next comma.
-//! \param out Character buffer into which to copy a stripped version of the next comma-separated value
-//! \return Pointer to <out>
+//! \param [in|out] in_scan A pointer to the input string. This is advanced to point to the character after the next
+//! comma.
+//! \param [out] out Character buffer into which to copy a stripped version of the next comma-separated value
+//! \param [in] out_size The size of the buffer <out>
+//! \return Pointer to <out>, or NULL if the value was truncated to fit within <out_size>
 
-char *str_comma_separated_list_scan(char **inscan, char *out) {
+char *str_comma_separated_list_scan(const char **in_scan, char *out, const size_t out_size) {
     char *outscan = out;
-    while ((**inscan != '\0') && (**inscan != ',')) *(outscan++) = *((*inscan)++);
-    if (**inscan == ',') (*inscan)++; // Fast-forward over comma character
+    int truncated = 0;
+    while ((**in_scan != '\0') && (**in_scan != ',')) {
+        if (outscan - out < (long) out_size - 1) *(outscan++) = **in_scan;
+        else truncated = 1;
+        (*in_scan)++;
+    }
+    if (**in_scan == ',') (*in_scan)++; // Fast-forward over comma character
     *outscan = '\0';
     str_strip(out, out);
-    return out;
+    return truncated ? NULL : out;
 }
 
 //! str_cmp_no_case - A case-insensitive version of the standard strcmp() function
-//! \param a First string
-//! \param b Second string
+//! \param [in] a First string
+//! \param [in] b Second string
 //! \return Comparison between strings
 
 int str_cmp_no_case(const char *a, const char *b) {
@@ -356,7 +377,7 @@ int str_cmp_no_case(const char *a, const char *b) {
 //! \param [in] line The input line of the configuration file
 //! \param [out] out The character buffer into which to write the key
 
-void readConfig_fetchKey(char *line, char *out) {
+void readConfig_fetchKey(const char *line, char *out) {
     char *scan = out;
     while ((*line != '\0') && ((*(scan) = *(line++)) != '=')) scan++;
     *scan = '\0';
@@ -368,11 +389,40 @@ void readConfig_fetchKey(char *line, char *out) {
 //! \param [in] line The input line of the configuration file
 //! \param [out] out The character buffer into which to write the value
 
-void readConfig_fetchValue(char *line, char *out) {
+void readConfig_fetchValue(const char *line, char *out) {
     char *scan = out;
-    while ((*line != '\0') && (*(line++) != '='));
-    while (*line != '\0') *(scan++) = *(line++);
+    while ((*line != '\0') && (*line != '=')) line++;
+    if (*line == '=') line++;
+    while ((*line != '\0') && (*line != '#')) *(scan++) = *(line++);
     *scan = '\0';
     str_strip(out, out);
 }
 
+//! split_file_path - Split a file path into a directory path, and the filename. Similar to Python's <os.path.split>.
+//! \param [out] out_path - Newly malloced string containing a file path.
+//! \param [out] out_file - Newly malloced string containing the filename.
+//! \param [in] in_path - Input string containing the full input file path to split.
+
+void split_file_path(char **out_path, char **out_file, const char *in_path) {
+    // Find last delimiter
+    const char *scan;
+    for (scan = in_path + strlen(in_path); scan >= in_path; scan--) {
+        if (*scan == '/' || *scan == '\\')
+            break;
+    }
+
+    if (scan >= in_path) {
+        // There is a delimiter: construct separate path and filename fragments
+        // printf("--> %ld\n", (long) (scan - in_path));
+        *out_path = malloc(scan - in_path + 1);
+        strncpy(*out_path, in_path, scan - in_path);
+        (*out_path)[scan - in_path] = '\0';
+        *out_file = malloc(strlen(scan));
+        strcpy(*out_file, scan + 1);
+    } else {
+        // There is no delimiter: the entire string must be a filename
+        *out_path = NULL;
+        *out_file = malloc(strlen(in_path) + 1);
+        strcpy(*out_file, in_path);
+    }
+}

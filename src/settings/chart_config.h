@@ -25,6 +25,7 @@
 #include <cairo/cairo.h>
 
 #include "coreUtils/strConstants.h"
+#include "mathsTools/deltaT.h"
 
 // Options for projections to use to represent curved sky on a flat chart
 #define SW_PROJECTION_FLAT          1
@@ -98,6 +99,9 @@
 //! The maximum number of exclusion regions we can buffer
 #define MAX_EXCLUSION_REGIONS 65536
 
+//! The maximum number of line segments which text labels must avoid that we can buffer
+#define MAX_EXCLUSION_LINES 65536
+
 //! The maximum number of objects we're allowed to draw ephemeris lines for on a single chart
 #define N_TRACES_MAX 128
 
@@ -121,6 +125,10 @@ typedef struct colour {
     double red, grn, blu, alpha;
 } colour;
 
+//! The number of positions computed after the end of each ephemeris track, at time offsets of 0.1, 0.2, 0.4, ...
+//! times the ephemeris resolution. These are used to work out which direction arrow heads should point in.
+#define EPHEMERIS_POINTS_AFTER_END 11
+
 //! A structure defining a point in an ephemeris
 typedef struct ephemeris_point {
     double jd;
@@ -143,6 +151,8 @@ typedef struct ephemeris {
     double brightest_magnitude;
     int point_count, is_comet;
     ephemeris_point *data;
+    // Positions at doubling time intervals after the end of the track; used to orient arrow heads
+    ephemeris_point points_after_end[EPHEMERIS_POINTS_AFTER_END];
 } ephemeris;
 
 //! A structure used to sort objects by distance
@@ -226,7 +236,8 @@ typedef struct chart_config {
     double horizon_longitude;
 
     //! Julian date for which to show local horizon, with which to measure alt/az, and for which to show the positions
-    //! of solar system bodies.
+    //! of solar system bodies. This is either UTC or TT, depending on the value of <time_standard>. This value is
+    //! copied into the computed fields <julian_date_utc> and <julian_date_tt>.
     double julian_date;
 
     //! The time standard to use when interpreting Julian day number inputs. Options are:
@@ -257,6 +268,12 @@ typedef struct chart_config {
 
     //! Boolean indicating whether we show the positions of solar system bodies at `julian_date`
     int show_solar_system;
+
+    //! Boolean indicating whether to show the Sun's position, even when it is below the horizon
+    int show_sun_in_front_of_ground;
+
+    //! Boolean indicating whether to show the positions of the planets, even when they are below the horizon.
+    int show_planets_in_front_of_ground;
 
     //! The list of labels to show next to the selected solar system bodies
     char solar_system_labels[N_TRACES_MAX][FNAME_LENGTH];
@@ -526,6 +543,10 @@ typedef struct chart_config {
     //! List of objects that we must not label
     int must_not_label_objects_length;
     char must_not_label_objects[N_CUSTOM_LABELS_MAX][OBJECT_LABEL_LENGTH];
+
+    //! List of objects that we must highlight
+    int highlight_objects_length;
+    char highlight_objects[N_CUSTOM_LABELS_MAX][OBJECT_LABEL_LENGTH];
 
     //! Computed quantity: the number of rows of star magnitudes we can fit under the chart
     int magnitude_key_rows;
@@ -812,12 +833,17 @@ typedef struct chart_config {
     // ---------------
     // Calculated data
     // ---------------
+    //! Delta-T calculator
+    DeltaTCalculator dt_calc;
 
-    //! The final, computed, right ascension of the centre of the plot, radians
+    //! julian_date of epoch, in UTC and TT
+    double julian_date_utc, julian_date_tt;
+
+    //! The final, computed, right ascension of the centre of the plot, radians. Epoch <ra_dec_epoch>.
     //! (regardless of which coordinate system is in use)
     double ra0_final;
 
-    //! The final, computed, declination of the centre of the plot, radians
+    //! The final, computed, declination of the centre of the plot, radians. Epoch <ra_dec_epoch>.
     //! (regardless of which coordinate system is in use)
     double dec0_final;
 
@@ -898,6 +924,11 @@ void default_config(chart_config *i);
 void config_init_arrays(chart_config *i);
 
 void config_init_pointing(chart_config *i);
+
+void apply_time_standard(const chart_config *s, const DeltaTCalculator *dt_calc,
+                         double jd_in, double *jd_tt, double *jd_utc);
+
+void config_check_custom_labels(const chart_config *s, const char *name, int *label_status, int *highlight);
 
 void config_close(chart_config *i);
 

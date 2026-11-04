@@ -5,7 +5,7 @@ The `ChartRender` class in this directory contains a simple Python 3 binding to 
 ### License
 
 This code is distributed under the Gnu General Public License Version 3. It is
-© Dominic Ford 2015 - 2025.
+© Dominic Ford 2015 - 2026.
 
 ## Author
 

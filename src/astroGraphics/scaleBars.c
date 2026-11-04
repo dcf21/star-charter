@@ -44,9 +44,11 @@
 //! \param [in] y_norm - Input y coordinate, normalised from 0 to 1.
 //! \param [out] x_tangent_out - Output tangent plane x coordinate (radians)
 //! \param [out] y_tangent_out - Output tangent plane y coordinate (radians)
+//! \param [out] x_cairo_out - Output x coordinate, in Cairo coordinates
+//! \param [out] y_cairo_out - Output y coordinate, in Cairo coordinates
 
 void convert_normalised_coordinates_to_tangent_plane(const chart_config *s,
-                                                     double x_norm, double y_norm,
+                                                     const double x_norm, const double y_norm,
                                                      double *x_tangent_out, double *y_tangent_out,
                                                      double *x_cairo_out, double *y_cairo_out) {
     // Convert central coordinates of scale bar from (0-1) into Cairo coordinates
@@ -75,8 +77,8 @@ double cairo_units_per_degree(const chart_config *s) {
     double ra0, dec0, ra1, dec1;
     convert_normalised_coordinates_to_tangent_plane(s, 0.5, 0.25, &x_tangent_0, &y_tangent_0, NULL, NULL);
     convert_normalised_coordinates_to_tangent_plane(s, 0.5, 0.75, &x_tangent_1, &y_tangent_1, NULL, NULL);
-    inv_plane_project(&ra0, &dec0, s, x_tangent_0, y_tangent_0);
-    inv_plane_project(&ra1, &dec1, s, x_tangent_1, y_tangent_1);
+    inv_plane_project(&ra0, &dec0, epoch_j2000, s, x_tangent_0, y_tangent_0);
+    inv_plane_project(&ra1, &dec1, epoch_j2000, s, x_tangent_1, y_tangent_1);
 
     // Angular distance between top and bottom of the chart
     const double angular_height = angDist_RADec(ra0, dec0, ra1, dec1) * 180 / M_PI / 0.5;
@@ -104,16 +106,16 @@ void plot_scale_bars(chart_config *s, cairo_page *page) {
         char buffer[FNAME_LENGTH];
 
         // Read <x_pos>
-        str_comma_separated_list_scan(&in_scan, buffer);
+        str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
         const double x_pos = get_float(buffer, NULL); // 0-1
         // Read <y_pos>
-        str_comma_separated_list_scan(&in_scan, buffer);
+        str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
         const double y_pos = get_float(buffer, NULL); // 0-1
         // Read <position_angle>
-        str_comma_separated_list_scan(&in_scan, buffer);
+        str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
         const double position_angle = get_float(buffer, NULL); // degrees
         // Read length in degrees
-        str_comma_separated_list_scan(&in_scan, buffer);
+        str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
         const double scale_degrees = get_float(buffer, NULL); // degrees on sky
 
         // Convert central coordinates of scale bar to tangent-plane coordinates
@@ -126,7 +128,7 @@ void plot_scale_bars(chart_config *s, cairo_page *page) {
         double arrow_half_length = 0;
         {
             // Calculate scaling of Cairo units per degree on the sky
-            double angle_scaling = cairo_units_per_degree(s);
+            const double angle_scaling = cairo_units_per_degree(s);
 
             // Height of arrow of required length
             arrow_half_length = 0.5 * angle_scaling * scale_degrees;
@@ -158,6 +160,6 @@ void plot_scale_bars(chart_config *s, cairo_page *page) {
                                {x_tangent, y_tangent, 0, -marker_margin * cos(pa), -marker_margin * sin(pa), 0, 0}
                            }, 2,
                            0, 0, 1.6 * s->label_font_size_scaling,
-                           0, 0, 0, -10);
+                           0, 0, 0, 0, 1, 0);
     }
 }

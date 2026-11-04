@@ -80,7 +80,7 @@ tiling_information read_binary_star_catalogue_headers(FILE *file);
 void write_binary_star_catalogue_headers(const tiling_information *tiles, FILE *out);
 void free_binary_star_catalogue_headers(tiling_information *tiles);
 
-int test_if_tile_in_field_of_view(chart_config *s, int level, int ra_index, int dec_index);
+int test_if_tile_in_field_of_view(const chart_config *s, int level, int ra_index, int dec_index);
 
 void star_list_to_binary();
 

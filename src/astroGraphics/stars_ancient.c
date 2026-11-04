@@ -87,7 +87,8 @@ static void cartesian(const double x0, const double y0, const double r, const do
 //! @param [in] theta - Base azimuth for the segment we are drawing (degrees).
 //! @param [in] r_inner - Inner radius (Cairo pixels).
 //! @param [in] r_outer - Outer radius (Cairo pixels).
-static void outer_spike_path(StarContext *const ctx, const double theta, const double r_inner, const double r_outer) {
+static void outer_spike_path(const StarContext *const ctx, const double theta, const double r_inner,
+                             const double r_outer) {
     double x;
     double y;
 
@@ -103,7 +104,7 @@ static void outer_spike_path(StarContext *const ctx, const double theta, const d
 //! @param [in] theta - Base azimuth for the segment we are drawing (degrees).
 //! @param [in] sign - Boolean toggle to select which side of the sector has the outer spike.
 //! @param [in] shade - Shading function.
-static void shade_outer_sector(StarContext *const ctx, const double theta, const int sign, ShadeFn const shade) {
+static void shade_outer_sector(const StarContext *const ctx, const double theta, const int sign, ShadeFn const shade) {
     cairo_t *const cr = ctx->cr;
 
     // First clip to the outer sector, to ensure that the shading does not overlap the star itself
@@ -150,7 +151,7 @@ static void shade_outer_sector(StarContext *const ctx, const double theta, const
 //! @param [in] ctx - Drawing context.
 //! @param [in] theta - Base azimuth for the segment we are drawing (degrees).
 //! @param [in] shade - Shading function.
-static void draw_outer_sector(StarContext *const ctx, const double theta, ShadeFn const shade) {
+static void draw_outer_sector(const StarContext *const ctx, const double theta, ShadeFn const shade) {
     cairo_t *const cr = ctx->cr;
 
     // First clip to the outer sector, to ensure that the shading does not overlap the star itself
@@ -197,7 +198,7 @@ static void draw_outer_sector(StarContext *const ctx, const double theta, ShadeF
 //! @param [in] ctx - Star drawing context.
 //! @param [in] angle - Base azimuth for the first segment we draw (degrees).
 //! @param [in] shade - Shading function.
-static void draw_outer_decoration(StarContext *const ctx, const double angle, ShadeFn const shade) {
+static void draw_outer_decoration(const StarContext *const ctx, const double angle, ShadeFn const shade) {
     for (int i = 0; i < 6; ++i) {
         draw_outer_sector(ctx, angle + i * 60.0, shade);
     }
@@ -292,7 +293,7 @@ static void alpha_shade(const StarContext *ctx, const double theta) {
     const double theta_step = 2.0;
 
     for (int i = 0; i < 15; i++) {
-        double azimuth = theta_base + i * theta_step;
+        const double azimuth = theta_base + i * theta_step;
 
         // Draw a short radial line beginning at radius 1.25*ps with length ps/10.
         radial_line(ctx, ctx->ps * 1.25, ctx->ps / 10.0, azimuth);

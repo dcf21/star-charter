@@ -36,21 +36,21 @@
 #include "vectorGraphics/label_arranger.h"
 
 //! plot_zenith - Plot the positions of the zenith.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param page - A <cairo_page> structure defining the cairo drawing context.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] page - A <cairo_page> structure defining the cairo drawing context.
 
 void plot_zenith(chart_config *s, cairo_page *page) {
     // Find the coordinates of the zenith
     double ra_zenith_at_epoch, dec_zenith_at_epoch; // radians
     double ra_zenith_j2000, dec_zenith_j2000; // radians
-    get_zenith_position(s->horizon_latitude, s->horizon_longitude, s->julian_date,
+    get_zenith_position(s->horizon_latitude, s->horizon_longitude, s->julian_date_utc,
                         &ra_zenith_at_epoch, &dec_zenith_at_epoch);
-    ra_dec_to_j2000(ra_zenith_at_epoch, dec_zenith_at_epoch, s->julian_date,
+    ra_dec_to_j2000(ra_zenith_at_epoch, dec_zenith_at_epoch, s->julian_date_tt,
                     &ra_zenith_j2000, &dec_zenith_j2000);
 
     // Project onto the plotting canvas
     double x, y;
-    plane_project(&x, &y, s, ra_zenith_j2000, dec_zenith_j2000, 0);
+    plane_project(&x, &y, s, ra_zenith_j2000, dec_zenith_j2000, epoch_j2000, 0);
 
     // Ignore this marker if it falls outside the plot area
     if ((!gsl_finite(x)) || (!gsl_finite(y)) ||
@@ -84,19 +84,19 @@ void plot_zenith(chart_config *s, cairo_page *page) {
                            {x, y, 0, -marker_size / 4, marker_size / 4, 1, -1}
                        }, 2,
                        0, 0, 1.4 * s->label_font_size_scaling,
-                       0, 0, 0, -10);
+                       0, 0, 0, 0, 1, 0);
 }
 
 //! plot_celestial poles - Plot the positions of the celestial poles.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param page - A <cairo_page> structure defining the cairo drawing context.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] page - A <cairo_page> structure defining the cairo drawing context.
 
 void plot_celestial_poles(chart_config *s, cairo_page *page) {
     // Plot each pole in turn
     for (double decl = -90; decl < 91; decl += 180) {
-        // Project onto the plotting canvas
+        // Project onto the plotting canvas (note that celestial poles are plotted in epoch s->ra_dec_epoch coordinates)
         double x, y;
-        plane_project(&x, &y, s, 0, decl * M_PI / 180.00001, 0);
+        plane_project(&x, &y, s, 0, decl * M_PI / 180.00001, s->ra_dec_epoch, 0);
 
         // Ignore this marker if it falls outside the plot area
         if ((!gsl_finite(x)) || (!gsl_finite(y)) ||
@@ -132,6 +132,6 @@ void plot_celestial_poles(chart_config *s, cairo_page *page) {
                                {x, y, 0, -marker_size / 4, marker_size / 4, 1, -1}
                            }, 2,
                            0, 0, 1.4 * s->label_font_size_scaling,
-                           0, 0, 0, -10);
+                           0, 0, 0, 0, 1, 0);
     }
 }

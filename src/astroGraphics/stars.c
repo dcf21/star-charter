@@ -38,8 +38,8 @@
 
 
 //! strcmp_ascii - Compare two strings, on the basis of ASCII characters only, ignoring UTF8 characters
-//! \param in1 - First string
-//! \param in2 - Second string
+//! \param [in] in1 - First string
+//! \param [in] in2 - Second string
 //! \return - strcmp-like comparison of in1 and in2
 
 int strcmp_ascii(const char *in1, const char *in2) {
@@ -61,7 +61,7 @@ const double CATALOGUE_MAG_MIN = 14.0;
 //! tweak_mag_limits - Tweak the values of <mag_max> and <mag_min>, defining the magnitude limits of the stars we
 //! plot, to ensure that (a) there are no <mag_step> intervals at the bright end with no stars in them, and (b) that
 //! at the faint end we have no more than <s->maximum_star_count> stars.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] s - A <chart_config> structure defining the properties of the star chart to be drawn.
 void tweak_magnitude_limits(chart_config *s) {
     // First check that magnitude limits are within valid range
     if (s->mag_min < CATALOGUE_MAG_MAX) s->mag_min = CATALOGUE_MAG_MAX;
@@ -82,7 +82,7 @@ void tweak_magnitude_limits(chart_config *s) {
     for (int j = 0; j <= STAR_HISTOGRAM_MAX_LEN; j++) star_histogram[j] = 0;
 
     // Work out how many histogram bins lie between <mag_max> and <mag_min>
-    int histogram_bins = (int) floor((CATALOGUE_MAG_MIN - CATALOGUE_MAG_MAX) / s->mag_step);
+    const int histogram_bins = (int) floor((CATALOGUE_MAG_MIN - CATALOGUE_MAG_MAX) / s->mag_step);
 
     // Keep track of how many stars we have put into the histogram
     int included_stars = 0;
@@ -130,7 +130,7 @@ void tweak_magnitude_limits(chart_config *s) {
 
                     // Work out where star appears on chart
                     double x, y;
-                    plane_project(&x, &y, s, sd.ra, sd.dec, 0);
+                    plane_project(&x, &y, s, sd.ra, sd.dec, epoch_j2000, 0);
 
                     // Ignore this star if it falls outside the plot area
                     if ((!gsl_finite(x)) || (!gsl_finite(y)) || (x < s->x_min) || (x > s->x_max) || (y < s->y_min) ||
@@ -199,11 +199,11 @@ void tweak_magnitude_limits(chart_config *s) {
 }
 
 //! get_star_size - Calculate the radius of this star, in inches
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param mag - The magnitude of the star whose radius we are to calculate.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] mag - The magnitude of the star whose radius we are to calculate.
 //! \return The radius of the circle we should draw on the page; inches
 
-double get_star_size(const chart_config *s, double mag) {
+double get_star_size(const chart_config *s, const double mag) {
     // Normalise the star's brightness into a number of <mag_step> intervals fainter than <mag_max>
     double mag2 = (s->mag_max - mag) / s->mag_step;
 
@@ -219,32 +219,85 @@ double get_star_size(const chart_config *s, double mag) {
     return size;
 }
 
+//! draw_object_highlight - Add the path of an eight-pointed sparkle, used to highlight an object, to the current Cairo
+//! path. The sparkle has four long spikes (resembling diffraction spikes) aligned with the canvas axes, and four
+//! spikes of half the length at 45 degrees to them. The sides of the spikes curve inwards, so that each spike tapers
+//! to a fine point and the spikes merge into a small bright core. The caller should fill the path.
+//! @param [in] cr - Cairo drawing context.
+//! @param [in] x0 - X coordinate of the centre (Cairo pixels).
+//! @param [in] y0 - Y coordinate of the centre (Cairo pixels).
+//! @param [in] radius - Radius of the star's disc, which sets the size of the sparkle (Cairo pixels).
+//! @return - The length of the long spikes, measured from the centre (Cairo pixels)
+
+double draw_object_highlight(cairo_t *const cr, const double x0, const double y0, const double radius) {
+    // Length of the long and short spikes, measured from the centre
+    const double long_spike = 4 * radius;
+    const double short_spike = long_spike / 2;
+
+    // Distance from the centre of the control points of the curves between spikes, which sets the size of the core
+    const double core_radius = 0.25 * radius;
+
+    // Trace the outline of the spikes, curving inwards towards the core between each pair of spike tips
+    cairo_move_to(cr, x0 + long_spike, y0);
+    for (int i = 0; i < 8; i++) {
+        const double next_tip_angle = (i + 1) * M_PI / 4;
+        const double next_tip_length = ((i + 1) % 2 == 0) ? long_spike : short_spike;
+        const double control_angle = i * M_PI / 4 + M_PI / 8;
+        const double x_control = x0 + core_radius * cos(control_angle);
+        const double y_control = y0 + core_radius * sin(control_angle);
+
+        cairo_curve_to(cr, x_control, y_control, x_control, y_control,
+                       x0 + next_tip_length * cos(next_tip_angle), y0 + next_tip_length * sin(next_tip_angle));
+    }
+    cairo_close_path(cr);
+
+    return long_spike;
+}
+
 //! star_labelling_priority - Work out the priority level for labelling this star
-//! @param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! @param name - The English name of the star
-//! @param mag - The reference magnitude of the star
-//! @param label_counter - Counter of how many stars we have already displayed
+//! @param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! @param [in] name - The English name of the star
+//! @param [in] mag - The reference magnitude of the star
+//! @param [in] label_counter - Counter of how many stars we have already displayed
+//! @param [out] must_label - Boolean indicating whether this label must be displayed
+//! @param [out] must_highlight - Boolean indicating whether this object must be highlighted
 //! @return - Priority level, or NaN if this label should not be shown
 
-double star_labelling_priority(const chart_config *s, const char *name, double mag, int label_counter) {
-    // Check if this label is specifically not to be displayed
-    if (s->must_not_label_objects_length > 0) {
-        for (int i = 0; i < s->must_not_label_objects_length; i++) {
-            if (strcmp_ascii(name, s->must_not_label_objects[i]) == 0) return GSL_NAN;
-        }
-    }
-
-    // Check if this label must be displayed
-    if (s->must_label_objects_length > 0) {
-        for (int i = 0; i < s->must_label_objects_length; i++) {
-            if (strcmp_ascii(name, s->must_label_objects[i]) == 0) return -2;
-        }
-    }
+static double star_labelling_priority(const chart_config *s, const char *name, const double mag,
+                                      const int label_counter, int *must_label, int *must_highlight) {
+    *must_label = 0;
+    *must_highlight = 0;
 
     // Prioritise labels by magnitude
+    const double priority = mag;
+
+    // Check if this object is in the lists of objects which must be highlighted, or must or must not be labelled
+    int custom_label, highlight;
+    config_check_custom_labels(s, name, &custom_label, &highlight);
+
+    // User added object to must_not_label list
+    if (custom_label < 0) {
+        *must_label = 0;
+        *must_highlight = highlight;
+        return GSL_NAN;
+    }
+
+    // User added object to highlight_objects list
+    if (highlight) {
+        *must_label = 1;
+        *must_highlight = 1;
+        return priority;
+    }
+
+    // User added object to must_label_objects list
+    if (custom_label > 0) {
+        *must_label = 1;
+        return priority;
+    }
+
+    // Show labels for objects brighter than the magnitude limit
     if ((mag < s->star_label_mag_min) && (label_counter < s->maximum_star_label_count)) {
-        double priority = mag;
-        if (mag <= s->must_label_brighter_than) priority = -2;
+        if (mag <= s->must_label_brighter_than) *must_label = 1;
         return priority;
     }
     return GSL_NAN;
@@ -303,7 +356,7 @@ void plot_stars_calculate_magnitude_range(chart_config *s, FILE *stars_data_file
 
                     // Work out coordinates of this star on the star chart
                     double x, y;
-                    plane_project(&x, &y, s, sd.ra, sd.dec, 0);
+                    plane_project(&x, &y, s, sd.ra, sd.dec, epoch_j2000, 0);
 
                     // Ignore this star if it falls outside the plot area
                     if ((!gsl_finite(x)) || (!gsl_finite(y)) ||
@@ -327,10 +380,11 @@ void plot_stars_calculate_magnitude_range(chart_config *s, FILE *stars_data_file
 //! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
 //! \param [in] stars_data_file - A file handle to the binary catalogue of star data.
 //! \param [in] tiles - A data structure defining the tiling scheme used for storing star data.
+//! \param [in] radius_multiplier - Factor by which to multiply the radius of each star
 //! \param [in] clockwise - If true, stroke the stars clockwise, otherwise anticlockwise.
 //! \return void
 
-void plot_stars_path(chart_config *s, FILE *stars_data_file, const tiling_information *tiles,
+void plot_stars_path(const chart_config *s, FILE *stars_data_file, const tiling_information *tiles,
                      const double radius_multiplier, const int clockwise) {
     double start_angle, end_angle;
 
@@ -378,7 +432,7 @@ void plot_stars_path(chart_config *s, FILE *stars_data_file, const tiling_inform
 
                     // Work out coordinates of this star on the star chart
                     double x, y;
-                    plane_project(&x, &y, s, sd.ra, sd.dec, 0);
+                    plane_project(&x, &y, s, sd.ra, sd.dec, epoch_j2000, 0);
 
                     // Ignore this star if it falls outside the plot area
                     if ((!gsl_finite(x)) || (!gsl_finite(y)) ||
@@ -460,7 +514,7 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
 
                     // Work out coordinates of this star on the star chart
                     double x, y;
-                    plane_project(&x, &y, s, sd.ra, sd.dec, 0);
+                    plane_project(&x, &y, s, sd.ra, sd.dec, epoch_j2000, 0);
 
                     // Ignore this star if it falls outside the plot area
                     if ((!gsl_finite(x)) || (!gsl_finite(y)) ||
@@ -472,14 +526,22 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                     const double size_multiplier = (s->star_style == SW_STAR_STYLE_ANCIENT) ? 2.5 : 1;
                     const double size = get_star_size(s, sd.mag) * size_multiplier; // inches
 
-                    // Draw a circular splodge on the star chart
+                    // Consider whether to write a text label nest to this star, and whether to highlight it
+                    int label_must_display, object_must_highlight;
+                    const double label_priority = star_labelling_priority(
+                        s, sd.name3, sd.mag, label_counter, &label_must_display, &object_must_highlight);
+
+                    // Draw a circular splodge on the star chart, or an eight-pointed star if it is highlighted
                     const double size_canvas = size * s->dpi; // Cairo pixels
+                    double exclusion_radius = size_canvas; // Cairo pixels
                     double x_canvas, y_canvas;
                     fetch_canvas_coordinates(&x_canvas, &y_canvas, x, y, s);
                     cairo_set_source_rgba(s->cairo_draw, s->star_col.red, s->star_col.grn, s->star_col.blu,
                                           s->star_col.alpha);
                     cairo_new_path(s->cairo_draw);
-                    if (s->star_style == SW_STAR_STYLE_NORMAL) {
+                    if (object_must_highlight) {
+                        exclusion_radius = draw_object_highlight(s->cairo_draw, x_canvas, y_canvas, size_canvas);
+                    } else if (s->star_style == SW_STAR_STYLE_NORMAL) {
                         cairo_arc(s->cairo_draw, x_canvas, y_canvas, size_canvas, 0, 2 * M_PI);
                     } else {
                         draw_ancient_star(s->cairo_draw, x_canvas, y_canvas, sd.mag, size_canvas);
@@ -490,17 +552,17 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                     {
                         double x_exclusion_0, y_exclusion_0;
                         double x_exclusion_1, y_exclusion_1;
-                        fetch_graph_coordinates(x_canvas - size_canvas, y_canvas - size_canvas,
+                        fetch_graph_coordinates(x_canvas - exclusion_radius, y_canvas - exclusion_radius,
                                                 &x_exclusion_0, &y_exclusion_0, s);
-                        fetch_graph_coordinates(x_canvas + size_canvas, y_canvas + size_canvas,
+                        fetch_graph_coordinates(x_canvas + exclusion_radius, y_canvas + exclusion_radius,
                                                 &x_exclusion_1, &y_exclusion_1, s);
                         chart_add_label_exclusion(page, s,
                                                   x_exclusion_0, x_exclusion_1,
                                                   y_exclusion_0, y_exclusion_1);
                     }
 
-                    // Consider whether to write a text label nest to this star
-                    const double label_priority = star_labelling_priority(s, sd.name3, sd.mag, label_counter);
+                    // Labels which must be displayed are not added to the collision map
+                    const int label_add_to_collision_map = !label_must_display;
 
                     if (isfinite(label_priority)) {
                         // Do we show an English name for this star?
@@ -531,7 +593,12 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                         const int multiple_labels = (star_label_count > 1) && s->star_allow_multiple_labels;
 
                         // How far should we move this label to the side of the star, to avoid writing text on top of the star?
-                        const double horizontal_offset = size * s->dpi + 0.075 * s->cm;
+                        const double horizontal_offset = exclusion_radius + 0.075 * s->cm;
+
+                        // Possible positions for the text labels next to this star
+                        label_position label_positions[MAX_POINT_LABEL_POSITIONS];
+                        const int label_position_count = chart_label_point_positions(label_positions, x, y,
+                                                                                     horizontal_offset);
 
                         // Write an English name next to this star
                         if (show_name3) {
@@ -542,14 +609,10 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                                 if (temp_err_string[k] == '_') temp_err_string[k] = ' ';
 
                             chart_label_buffer(page, s, s->star_label_col, temp_err_string,
-                                               (label_position[4]){
-                                                   {x, y, 0, horizontal_offset, 0, -1, 0},
-                                                   {x, y, 0, -horizontal_offset, 0, 1, 0},
-                                                   {x, y, 0, 0, horizontal_offset, 0, -1},
-                                                   {x, y, 0, 0, -horizontal_offset, 0, 1}
-                                               }, 4,
+                                               label_positions, label_position_count,
                                                multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                               0, 0, 0, label_priority);
+                                               0, 0, 0, label_priority,
+                                               label_must_display, label_add_to_collision_map);
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
                         }
@@ -557,14 +620,10 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                         // Write a Bayer designation next to this star
                         if (show_name1) {
                             chart_label_buffer(page, s, s->star_label_col, sd.name1,
-                                               (label_position[4]){
-                                                   {x, y, 0, horizontal_offset, 0, -1, 0},
-                                                   {x, y, 0, -horizontal_offset, 0, 1, 0},
-                                                   {x, y, 0, 0, horizontal_offset, 0, -1},
-                                                   {x, y, 0, 0, -horizontal_offset, 0, 1}
-                                               }, 4,
+                                               label_positions, label_position_count,
                                                multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                               0, 0, 0, label_priority);
+                                               0, 0, 0, label_priority,
+                                               label_must_display, label_add_to_collision_map);
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
                         }
@@ -572,14 +631,10 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                         // Write a Flamsteed number next to this star
                         if (show_name5) {
                             chart_label_buffer(page, s, s->star_label_col, sd.name5,
-                                               (label_position[4]){
-                                                   {x, y, 0, horizontal_offset, 0, -1, 0},
-                                                   {x, y, 0, -horizontal_offset, 0, 1, 0},
-                                                   {x, y, 0, 0, horizontal_offset, 0, -1},
-                                                   {x, y, 0, 0, -horizontal_offset, 0, 1}
-                                               }, 4,
+                                               label_positions, label_position_count,
                                                multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                               0, 0, 0, label_priority);
+                                               0, 0, 0, label_priority,
+                                               label_must_display, label_add_to_collision_map);
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
                         }
@@ -593,14 +648,10 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                                 if (temp_err_string[k] == '_') temp_err_string[k] = ' ';
 
                             chart_label_buffer(page, s, s->star_label_col, temp_err_string,
-                                               (label_position[4]){
-                                                   {x, y, 0, horizontal_offset, 0, -1, 0},
-                                                   {x, y, 0, -horizontal_offset, 0, 1, 0},
-                                                   {x, y, 0, 0, horizontal_offset, 0, -1},
-                                                   {x, y, 0, 0, -horizontal_offset, 0, 1}
-                                               }, 4,
+                                               label_positions, label_position_count,
                                                multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                               0, 0, 0, label_priority);
+                                               0, 0, 0, label_priority,
+                                               label_must_display, label_add_to_collision_map);
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
                         }
@@ -611,38 +662,26 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                                 // Write a Hipparcos number
                                 snprintf(temp_err_string, FNAME_LENGTH, "HIP%d", sd.hip_num);
                                 chart_label_buffer(page, s, s->star_label_col, temp_err_string,
-                                                   (label_position[4]){
-                                                       {x, y, 0, horizontal_offset, 0, -1, 0},
-                                                       {x, y, 0, -horizontal_offset, 0, 1, 0},
-                                                       {x, y, 0, 0, horizontal_offset, 0, -1},
-                                                       {x, y, 0, 0, -horizontal_offset, 0, 1}
-                                                   }, 4,
+                                                   label_positions, label_position_count,
                                                    multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                                   0, 0, 0, label_priority);
+                                                   0, 0, 0, label_priority,
+                                                   label_must_display, label_add_to_collision_map);
                             } else if ((s->star_catalogue == SW_CAT_YBSC) && (sd.ybsn_num > 0)) {
                                 // Write an HR number (i.e. Yale Bright Star Catalog number)
                                 snprintf(temp_err_string, FNAME_LENGTH, "HR%d", sd.ybsn_num);
                                 chart_label_buffer(page, s, s->star_label_col, temp_err_string,
-                                                   (label_position[4]){
-                                                       {x, y, 0, horizontal_offset, 0, -1, 0},
-                                                       {x, y, 0, -horizontal_offset, 0, 1, 0},
-                                                       {x, y, 0, 0, horizontal_offset, 0, -1},
-                                                       {x, y, 0, 0, -horizontal_offset, 0, 1}
-                                                   }, 4,
+                                                   label_positions, label_position_count,
                                                    multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                                   0, 0, 0, label_priority);
+                                                   0, 0, 0, label_priority,
+                                                   label_must_display, label_add_to_collision_map);
                             } else if ((s->star_catalogue == SW_CAT_HD) && (sd.hd_num > 0)) {
                                 // Write a Henry Draper number
                                 snprintf(temp_err_string, FNAME_LENGTH, "HD%d", sd.hd_num);
                                 chart_label_buffer(page, s, s->star_label_col, temp_err_string,
-                                                   (label_position[4]){
-                                                       {x, y, 0, horizontal_offset, 0, -1, 0},
-                                                       {x, y, 0, -horizontal_offset, 0, 1, 0},
-                                                       {x, y, 0, 0, horizontal_offset, 0, -1},
-                                                       {x, y, 0, 0, -horizontal_offset, 0, 1}
-                                                   }, 4,
+                                                   label_positions, label_position_count,
                                                    multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                                   0, 0, 0, label_priority);
+                                                   0, 0, 0, label_priority,
+                                                   label_must_display, label_add_to_collision_map);
                             }
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
@@ -657,14 +696,10 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                                 snprintf(label_buffer, FNAME_LENGTH, "%.0f", sd.mag * 10.);
                             }
                             chart_label_buffer(page, s, s->star_label_col, label_buffer,
-                                               (label_position[4]){
-                                                   {x, y, 0, horizontal_offset, 0, -1, 0},
-                                                   {x, y, 0, -horizontal_offset, 0, 1, 0},
-                                                   {x, y, 0, 0, horizontal_offset, 0, -1},
-                                                   {x, y, 0, 0, -horizontal_offset, 0, 1}
-                                               }, 4,
+                                               label_positions, label_position_count,
                                                multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                               0, 0, 0, label_priority - 0.000001);
+                                               0, 0, 0, label_priority - 0.000001,
+                                               label_must_display, label_add_to_collision_map);
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
                         }
@@ -684,8 +719,8 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
 }
 
 //! plot_stars - Plot stars onto the star chart
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param page - A <cairo_page> structure defining the cairo drawing context.
+//! \param [in|out] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] page - A <cairo_page> structure defining the cairo drawing context.
 
 void plot_stars(chart_config *s, cairo_page *page) {
     // Start reading the binary star catalogue
@@ -741,10 +776,10 @@ void plot_stars(chart_config *s, cairo_page *page) {
 
 //! draw_magnitude_key - Draw a legend underneath the star chart showing the mapping between sizes of splodge and
 //! the magnitude of the star.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param legend_y_pos - The vertical pixel position of the top of the next legend to go under the star chart.
+//! \param [in|out] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] legend_y_pos - The vertical pixel position of the top of the next legend to go under the star chart.
 
-double draw_magnitude_key(chart_config *s, double legend_y_pos) {
+double draw_magnitude_key(chart_config *s, const double legend_y_pos) {
     // The width of the text saying "Magnitude scale:"
     const double w_tag = 3.8 * s->font_size;
 

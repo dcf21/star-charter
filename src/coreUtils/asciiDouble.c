@@ -37,10 +37,10 @@ int get_digit(const char c) {
 
 //! get_float - Extract a floating point number from a string
 //! \param [in] str The input string
-//! \param [out] Nchars Return the number of characters occupied by the float returned (optional)
+//! \param [out] n_chars Return the number of characters occupied by the float returned (optional)
 //! \return The floating point value extracted
 
-double get_float(const char *str, int *Nchars) {
+double get_float(const char *str, int *n_chars) {
     double accumulator = 0;
     int decimals = 0;
     unsigned char past_decimal_point = 0;
@@ -77,8 +77,8 @@ double get_float(const char *str, int *Nchars) {
 
     if (pos2 > 0) pos += (1 + pos2); // Add on characters taken up by exponent, including one for the 'e' character.
     if (pos == 0) pos = -1; // Alert the user that this was a blank string!
-    if (Nchars != NULL) *Nchars = pos;
-    return (accumulator);
+    if (n_chars != NULL) *n_chars = pos;
+    return accumulator;
 }
 
 //! valid_float - See whether candidate string is a valid float
@@ -121,13 +121,14 @@ int valid_float(const char *str, int *end) {
 }
 
 //! numeric_display - Render a string-representation of a double in either %f or %e formats
-//! \param in The floating point value to render
-//! \param N Choose one of four internal static char buffers to hold the result (N=0...3)
-//! \param SigFig The number of significant figures to display
-//! \param latex Boolean flag indicating whether we should produce LaTeX output (true) or human-readable output (false)
+//! \param [in] in The floating point value to render
+//! \param [in] N Choose one of four internal static char buffers to hold the result (N=0...3)
+//! \param [in] sig_fig The number of significant figures to display
+//! \param [in] latex Boolean flag indicating whether we should produce LaTeX output (true) or human-readable output
+//! (false)
 //! \return String-representation, contained in a static char buffer which may be overwritten by subsequent calls
 
-char *numeric_display(double in, int N, int sig_fig, int latex) {
+char *numeric_display(const double in, const int N, const int sig_fig, const int latex) {
     static char format[16], output_a[128], output_b[128], output_c[128], output_d[128];
     double x, AccLevel;
     char *output;
@@ -187,11 +188,11 @@ char *numeric_display(double in, int N, int sig_fig, int latex) {
 }
 
 //! double_equal - Test whether two floating-point values are approximately equal, to within one part in 10^7
-//! \param a First value
-//! \param b Second value
+//! \param [in] a First value
+//! \param [in] b Second value
 //! \return Boolean flag indicating equality
 
-unsigned char double_equal(double a, double b) {
+unsigned char double_equal(const double a, const double b) {
     if ((fabs(a) < 1e-100) && (fabs(b) < 1e-100)) return 1;
     if ((fabs(a - b) < fabs(1e-7 * a)) && (fabs(a - b) < fabs(1e-7 * b))) return 1;
     return 0;
@@ -200,11 +201,11 @@ unsigned char double_equal(double a, double b) {
 //! file_readline - Read a line from a file into a character buffer, up until the next newline character. A maximum
 //! of <max_length> characters are read. The output character buffer is always null-terminated. The file handle is
 //! fast-forwarded to the next new-line, or by <max_length> characters, whichever happens sooner.
-//! \param file The file handle to read from
-//! \param output The character buffer into which to write the characters read
-//! \param max_length The maximum number of characters to write to output, including null termination
+//! \param [in] file The file handle to read from
+//! \param [out] output The character buffer into which to write the characters read
+//! \param [in] max_length The maximum number of characters to write to output, including null termination
 
-void file_readline(FILE *file, char *output, int max_length) {
+void file_readline(FILE *file, char *output, const int max_length) {
     char c = '\x07';
     char *output_scan = output;
     int i = 0;
@@ -218,11 +219,11 @@ void file_readline(FILE *file, char *output, int max_length) {
 }
 
 //! get_word - Returns the first word from <in>, terminated by any whitespace. Returns a maximum of <max> characters.
-//! \param out The character buffer into which to write the extracted word. Always null terminated.
-//! \param in The input character stream
-//! \param max The maximum number of characters to write to out, including null termination.
+//! \param [out] out The character buffer into which to write the extracted word. Always null terminated.
+//! \param [in] in The input character stream
+//! \param [in] max The maximum number of characters to write to out, including null termination.
 
-void get_word(char *out, const char *in, int max) {
+void get_word(char *out, const char *in, const int max) {
     int count = 0;
     while ((*in <= ' ') && (*in > '\0')) in++; /* Fast-forward over preceding whitespace */
     while (((*in > ' ') || (*in < '\0')) && (count < (max - 1))) {
@@ -233,7 +234,7 @@ void get_word(char *out, const char *in, int max) {
 }
 
 //! next_word - Fast forward a character pointer over one word, and return pointer to next word.
-//! \param in The pointer to the character array we are to advance by one word
+//! \param [in] in The pointer to the character array we are to advance by one word
 //! \return The pointer to the first non-whitespace character of the second word in the input string
 
 const char *next_word(const char *in) {
@@ -315,7 +316,7 @@ char *str_underline(const char *in, char *out) {
 //! \param [in] end The character after the last one to copy into the slice
 //! \return Pointer to <out>
 
-char *str_slice(const char *in, char *out, int start, int end) {
+char *str_slice(const char *in, char *out, const int start, const int end) {
     char *scan = out;
     int pos = 0;
     while ((pos < start) && (in[pos] != '\0')) pos++;
@@ -325,22 +326,29 @@ char *str_slice(const char *in, char *out, int start, int end) {
 }
 
 //! str_comma_separated_list_scan - Extract the next item from a comma-separated list, and copy it to <out>
-//! \param inscan A pointer to the input string. This is advanced to point to the character after the next comma.
-//! \param out Character buffer into which to copy a stripped version of the next comma-separated value
-//! \return Pointer to <out>
+//! \param [in|out] in_scan A pointer to the input string. This is advanced to point to the character after the next
+//! comma.
+//! \param [out] out Character buffer into which to copy a stripped version of the next comma-separated value
+//! \param [in] out_size The size of the buffer <out>
+//! \return Pointer to <out>, or NULL if the value was truncated to fit within <out_size>
 
-char *str_comma_separated_list_scan(const char **inscan, char *out) {
+char *str_comma_separated_list_scan(const char **in_scan, char *out, const size_t out_size) {
     char *outscan = out;
-    while ((**inscan != '\0') && (**inscan != ',')) *(outscan++) = *((*inscan)++);
-    if (**inscan == ',') (*inscan)++; // Fast-forward over comma character
+    int truncated = 0;
+    while ((**in_scan != '\0') && (**in_scan != ',')) {
+        if (outscan - out < (long) out_size - 1) *(outscan++) = **in_scan;
+        else truncated = 1;
+        (*in_scan)++;
+    }
+    if (**in_scan == ',') (*in_scan)++; // Fast-forward over comma character
     *outscan = '\0';
     str_strip(out, out);
-    return out;
+    return truncated ? NULL : out;
 }
 
 //! str_cmp_no_case - A case-insensitive version of the standard strcmp() function
-//! \param a First string
-//! \param b Second string
+//! \param [in] a First string
+//! \param [in] b Second string
 //! \return Comparison between strings
 
 int str_cmp_no_case(const char *a, const char *b) {
@@ -369,7 +377,7 @@ int str_cmp_no_case(const char *a, const char *b) {
 //! \param [in] line The input line of the configuration file
 //! \param [out] out The character buffer into which to write the key
 
-void readConfig_fetchKey(char *line, char *out) {
+void readConfig_fetchKey(const char *line, char *out) {
     char *scan = out;
     while ((*line != '\0') && ((*(scan) = *(line++)) != '=')) scan++;
     *scan = '\0';
@@ -381,7 +389,7 @@ void readConfig_fetchKey(char *line, char *out) {
 //! \param [in] line The input line of the configuration file
 //! \param [out] out The character buffer into which to write the value
 
-void readConfig_fetchValue(char *line, char *out) {
+void readConfig_fetchValue(const char *line, char *out) {
     char *scan = out;
     while ((*line != '\0') && (*line != '=')) line++;
     if (*line == '=') line++;

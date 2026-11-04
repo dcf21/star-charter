@@ -48,9 +48,9 @@ static int map_h_size, map_v_size;
 static unsigned char *galaxy_data = NULL;
 
 //! read_galaxy_map - Read the map of the Milky Way from binary file on disk into the array <galaxy_data>.
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
 
-void read_galaxy_map(chart_config *s) {
+void read_galaxy_map(const chart_config *s) {
     FILE *in;
     if (galaxy_data != NULL) return;
 
@@ -66,9 +66,9 @@ void read_galaxy_map(chart_config *s) {
 }
 
 //! plot_galaxy_map - Render a shaded map of the Milky Way into the background of this star chart
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
 
-void plot_galaxy_map(chart_config *s) {
+void plot_galaxy_map(const chart_config *s) {
     int j;
     const int width = s->galaxy_map_width_pixels;
     const int height = (int) (s->galaxy_map_width_pixels * s->aspect);
@@ -82,26 +82,25 @@ void plot_galaxy_map(chart_config *s) {
     unsigned char *pixel_data = malloc(stride * height);
 
     // Fetch position of the Sun
-    double ra_sun, dec_sun; // hours / degrees
-    sun_pos_approx(s->julian_date, &ra_sun, &dec_sun);
+    double ra_sun, dec_sun; // hours / degrees; epoch J2000.0
+    sun_pos_approx(s->julian_date_tt, &ra_sun, &dec_sun);
 
     // Render galaxy map into pixel array
 #pragma omp parallel for shared(pixel_data, ra_sun, dec_sun) private(j)
     for (j = 0; j < height; j++) {
-        int i;
         const double y = (j / ((double) height) - 0.5) * s->aspect * s->wlin;
-        for (i = 0; i < width; i++) {
+        for (int i = 0; i < width; i++) {
             const double x = (i / ((double) width) - 0.5) * s->wlin;
-            double ra, dec; // radians
+            double ra_j2000, dec_j2000; // radians
             // Work out where each pixel in the star chart maps to, in a rectangular grid of (RA, Dec)
-            inv_plane_project(&ra, &dec, s, x, y);
+            inv_plane_project(&ra_j2000, &dec_j2000, epoch_j2000, s, x, y);
 
             // Work out base colour to use for this pixel
             colour colour_base = s->galaxy_col0;
 
             // Project point onto galaxy map
-            const int x_map = (int) (ra / (2 * M_PI) * map_h_size);
-            const int y_map = (int) ((dec + M_PI / 2) / M_PI * map_v_size);
+            const int x_map = (int) (ra_j2000 / (2 * M_PI) * map_h_size);
+            const int y_map = (int) ((dec_j2000 + M_PI / 2) / M_PI * map_v_size);
             if ((x_map < 0) || (x_map >= map_h_size) || (y_map < 0) || (y_map >= map_v_size)) {
                 // If this pixel falls outside the galaxy map image we loaded, we set it to white.
                 // Cairo's ARGB32 pixel format stores pixels as 32-bit ints.
@@ -119,8 +118,8 @@ void plot_galaxy_map(chart_config *s) {
                 // Convert (RA, Dec) to local (Alt, Az)
                 double alt, az;
                 double ra_at_epoch, dec_at_epoch; // radians
-                ra_dec_from_j2000(ra, dec, s->julian_date, &ra_at_epoch, &dec_at_epoch);
-                alt_az(ra_at_epoch, dec_at_epoch, s->julian_date, s->horizon_latitude, s->horizon_longitude, &alt, &az);
+                ra_dec_from_j2000(ra_j2000, dec_j2000, s->julian_date_tt, &ra_at_epoch, &dec_at_epoch);
+                alt_az(ra_at_epoch, dec_at_epoch, s->julian_date_utc, s->horizon_latitude, s->horizon_longitude, &alt, &az);
                 const double alt_degrees = alt * 180 / M_PI;
                 const double alt_normalised = gsl_min(1, alt_degrees / alt_scale_height);
 
@@ -143,7 +142,7 @@ void plot_galaxy_map(chart_config *s) {
             // If we're shading the sky near the Sun, mix this into the base colour
             if (s->shade_near_sun) {
                 // Calculate angular distance from the Sun
-                const double angular_separation = angDist_RADec(ra_sun * M_PI / 12, dec_sun * M_PI / 180, ra, dec);
+                const double angular_separation = angDist_RADec(ra_sun * M_PI / 12, dec_sun * M_PI / 180, ra_j2000, dec_j2000);
                 const double ang_degrees = angular_separation * 180 / M_PI;
                 const double ang_normalised = gsl_max(0, gsl_min(1, ang_degrees / 15.));
 
@@ -163,8 +162,8 @@ void plot_galaxy_map(chart_config *s) {
                 double best_alt_normalised = 0;
 
                 for (int step = 0; step < 96; step++) {
-                    // Unix time for this step
-                    const double julian_date_this = s->julian_date + (step / 96. - 0.5);
+                    // Julian date for this step; UTC
+                    const double julian_date_this = s->julian_date_utc + (step / 96. - 0.5);
 
                     // Fetch position of the zenith
                     double ra_zenith_at_epoch, dec_zenith_at_epoch; // radians
@@ -186,7 +185,7 @@ void plot_galaxy_map(chart_config *s) {
                     // Convert (RA, Dec) to local (Alt, Az)
                     double alt, az;
                     double ra_at_epoch, dec_at_epoch;
-                    ra_dec_from_j2000(ra, dec, julian_date_this, &ra_at_epoch, &dec_at_epoch);
+                    ra_dec_from_j2000(ra_j2000, dec_j2000, julian_date_this, &ra_at_epoch, &dec_at_epoch);
                     alt_az(ra_at_epoch, dec_at_epoch, julian_date_this,
                            s->horizon_latitude, s->horizon_longitude, &alt, &az);
                     const double alt_degrees = alt * 180 / M_PI;
@@ -209,7 +208,7 @@ void plot_galaxy_map(chart_config *s) {
             colour colour_final = colour_base;
             if (s->plot_galaxy_map) {
                 // Read pixel from the galaxy map image we loaded
-                int c = galaxy_data[x_map + y_map * map_h_size];
+                const int c = galaxy_data[x_map + y_map * map_h_size];
 
                 const double alt_normalised = gsl_max(0, gsl_min(0.999, c / 255.));
 

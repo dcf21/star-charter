@@ -38,14 +38,13 @@ void image_alloc(image_ptr *out, int x, int y);
 
 void image_dealloc(image_ptr *in);
 
-void image_cp(image_ptr *in, image_ptr *out);
+void image_cp(const image_ptr *in, image_ptr *out);
 
 void image_deweight(image_ptr *out);
 
-image_ptr image_get(char *filename);
+image_ptr image_get(const char *filename);
 
 /* Functions defined in image_out.c */
-int image_put(char *filename, image_ptr image, int grayscale);
+int image_put(const char *output_filename, image_ptr image, int grayscale);
 
 #endif
-

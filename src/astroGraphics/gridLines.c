@@ -39,18 +39,18 @@
 #define EPSILON_ANGLE 1e-9
 
 //! deg - Convert angles in radians into degrees
-//! \param x - Angle in radians
+//! \param [in] x - Angle in radians
 //! \return - Angle in degrees
 
-static double deg(double x) {
+static double deg(const double x) {
     return x / M_PI * 180;
 }
 
 //! plot_grid_lines - Trace lines of constant {RA/Dec , Alt/Az or l/b} onto a star chart
-//! \param s - A <chart_config> structure defining the properties of the star chart to be drawn.
-//! \param ld - A <line_drawer> structure used to draw lines on a cairo surface.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in|out] ld - A <line_drawer> structure used to draw lines on a cairo surface.
 
-void plot_grid_lines(chart_config *s, line_drawer *ld) {
+void plot_grid_lines(const chart_config *s, line_drawer *ld) {
     int i, j;
     char label[FNAME_LENGTH];
 
@@ -102,7 +102,7 @@ void plot_grid_lines(chart_config *s, line_drawer *ld) {
     cairo_set_line_width(s->cairo_draw, s->coordinate_grid_line_width * s->line_width_base);
 
     // Set dashed line style
-    double dash_style[1] = {0.5 * s->mm};
+    const double dash_style[1] = {0.5 * s->mm};
     cairo_set_dash(s->cairo_draw, dash_style, 1, 0);
 
     // Draw lines of constant RA (or longitude)
@@ -149,7 +149,6 @@ void plot_grid_lines(chart_config *s, line_drawer *ld) {
                          (int) floor(deg(lng_for_text) / 360. * 24.),
                          (int) floor(fmod(deg(lng_for_text) / 360. * 24. * 60., 60.)),
                          (int) floor(fmod(deg(lng_for_text) / 360. * 24. * 3600., 60.)));
-
         }
 
         // Tell the line drawing class what label should be placed on the edge of the star chart when we cross it
@@ -163,15 +162,15 @@ void plot_grid_lines(chart_config *s, line_drawer *ld) {
             const int lat_sgn = (lat >= 0) ? 1 : -1;
             const double lat_for_calculation = lat - lat_sgn * EPSILON_ANGLE;
 
-            // Convert coordinate to (RA, Dec)
-            double ra, dec;
-            convert_selected_coordinates_to_ra_dec(s, s->grid_coords,
-                                                   lng_for_calculation, lat_for_calculation,
-                                                   &ra, &dec);
+            // Convert coordinate to (RA, Dec) J2000 (even if the grid line is tracing RA/Dec for different epoch)
+            double ra_j2000, dec_j2000;
+            convert_selected_coordinates_to_ra_dec(
+                s, s->grid_coords, lng_for_calculation, lat_for_calculation,
+                epoch_j2000, &ra_j2000, &dec_j2000);
 
             // Project this point onto the drawing canvas
             double x, y;
-            plane_project(&x, &y, s, ra, dec, 0);
+            plane_project(&x, &y, s, ra_j2000, dec_j2000, epoch_j2000, 0);
 
             // Add this point to the line we are drawing
             ld_point(ld, x, y, NULL);
@@ -242,15 +241,15 @@ void plot_grid_lines(chart_config *s, line_drawer *ld) {
             const int lng_sgn = (lng >= 0) ? 1 : -1;
             const double lng_for_calculation = lng - lng_sgn * EPSILON_ANGLE;
 
-            // Convert coordinate to (RA, Dec)
-            double ra, dec;
-            convert_selected_coordinates_to_ra_dec(s, s->grid_coords,
-                                                   lng_for_calculation, lat_for_calculation,
-                                                   &ra, &dec);
+            // Convert coordinate to (RA, Dec) J2000 (even if the grid line is tracing RA/Dec for different epoch)
+            double ra_j2000, dec_j2000;
+            convert_selected_coordinates_to_ra_dec(
+                s, s->grid_coords, lng_for_calculation, lat_for_calculation,
+                epoch_j2000, &ra_j2000, &dec_j2000);
 
             // Project this point onto the drawing canvas
             double x, y;
-            plane_project(&x, &y, s, ra, dec, 0);
+            plane_project(&x, &y, s, ra_j2000, dec_j2000, epoch_j2000, 0);
 
             // Add this point to the line we are drawing
             ld_point(ld, x, y, NULL);

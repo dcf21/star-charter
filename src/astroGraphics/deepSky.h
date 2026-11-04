@@ -31,7 +31,7 @@
 
 void plot_deep_sky_objects(chart_config *s, cairo_page *page, int messier_only);
 
-double draw_dso_symbol_key(chart_config *s, double legend_y_pos);
+double draw_dso_symbol_key(const chart_config *s, double legend_y_pos);
 
 #endif
 

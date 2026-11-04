@@ -33,9 +33,9 @@
 
 //! polynomial_horner - Evaluate a polynomial with coefficients c, at point x, using Horner's method.
 //! The constant term is c[0]; the linear term is c[1]; etc.
-//! \param x - Evaluate the polynomial at point x
-//! \param c - The coefficients of the polynomial
-//! \param length - The number of coefficients in the polynomial
+//! \param [in] x - Evaluate the polynomial at point x
+//! \param [in] c - The coefficients of the polynomial
+//! \param [in] length - The number of coefficients in the polynomial
 //! \return - f(x)
 double polynomial_horner(const double x, const double *c, const int length) {
     int i = length - 1;
@@ -109,7 +109,7 @@ void ra_dec_switch_epoch(const double jd_in, const double jd_out, const double r
     const double b = cos_theta * cos_dec0 * cos_sum - sin_theta * sin_dec0;
     const double c = sin_theta * cos_dec0 * cos_sum + cos_theta * sin_dec0;
 
-    *ra_epoch_out = atan2(a, b) + z;
+    *ra_epoch_out = fmod(atan2(a, b) + z, 2 * M_PI);
 
     if (c < cosSmallAngle) {
         *dec_epoch_out = asin(c);
@@ -117,7 +117,7 @@ void ra_dec_switch_epoch(const double jd_in, const double jd_out, const double r
         *dec_epoch_out = acos(hypot(a, b)); // near pole
     }
 
-    // Check that output is in range
+    // Check that output is in the range 0-2pi
     while (*ra_epoch_out < 0) *ra_epoch_out += 2 * M_PI;
     while (*ra_epoch_out >= 2 * M_PI) *ra_epoch_out -= 2 * M_PI;
 }
@@ -141,7 +141,7 @@ void ra_dec_from_j2000(const double ra_j2000_in, const double dec_j2000_in, cons
 //! \param [in] jd_old - Julian date of the epoch we are to transform celestial coordinates from
 //! \param [out] ra_j2000_out - Output right ascension, in radians, J2000
 //! \param [out] dec_j2000_out - Output declination, in radians, J2000
-void ra_dec_to_j2000(double ra_epoch_in, double dec_epoch_in, double jd_old,
+void ra_dec_to_j2000(const double ra_epoch_in, const double dec_epoch_in, const double jd_old,
                      double *ra_j2000_out, double *dec_j2000_out) {
     ra_dec_switch_epoch(jd_old, 2451545.0,
                         ra_epoch_in, dec_epoch_in,
@@ -153,7 +153,8 @@ void ra_dec_to_j2000(double ra_epoch_in, double dec_epoch_in, double jd_old,
 //! \param [in] dec_b1950_in - Input declination, in radians, B1950
 //! \param [out] ra_j2000_out - Output right ascension, in radians, J2000
 //! \param [out] dec_j2000_out - Output declination, in radians, J2000
-void ra_dec_j2000_from_b1950(double ra_b1950_in, double dec_b1950_in, double *ra_j2000_out, double *dec_j2000_out) {
+void ra_dec_j2000_from_b1950(const double ra_b1950_in, const double dec_b1950_in, double *ra_j2000_out,
+                             double *dec_j2000_out) {
     ra_dec_to_j2000(ra_b1950_in, dec_b1950_in, 2433282.4, ra_j2000_out, dec_j2000_out);
 }
 
@@ -162,7 +163,8 @@ void ra_dec_j2000_from_b1950(double ra_b1950_in, double dec_b1950_in, double *ra
 //! \param [in] dec_j2000_in - Input declination, in radians, J2000
 //! \param [out] ra_b1950_out - Output right ascension, in radians, B1950
 //! \param [out] dec_b1950_out - Output declination, in radians, B1950
-void ra_dec_b1950_from_j2000(double ra_j2000_in, double dec_j2000_in, double *ra_b1950_out, double *dec_b1950_out) {
+void ra_dec_b1950_from_j2000(const double ra_j2000_in, const double dec_j2000_in, double *ra_b1950_out,
+                             double *dec_b1950_out) {
     ra_dec_from_j2000(ra_j2000_in, dec_j2000_in, 2433282.4, ra_b1950_out, dec_b1950_out);
 }
 
@@ -228,11 +230,15 @@ void ecl_switch_epoch(const double jd_in, const double jd_out, const double ecl_
     const double B = c_beta * cd;
     const double C = c_eta * s_beta + s_eta * c_beta * sd;
 
-    *ecl_lng_out = p + pi - atan2(A, B);
+    *ecl_lng_out = fmod(p + pi - atan2(A, B), 2 * M_PI);
 
     if (C < cosSmallAngle) {
         *ecl_lat_out = asin(C);
     } else {
         *ecl_lat_out = acos(hypot(A, B)); // near pole
     }
+
+    // Check that output longitude is in the range 0-2pi
+    while (*ecl_lng_out < 0) *ecl_lng_out += 2 * M_PI;
+    while (*ecl_lng_out >= 2 * M_PI) *ecl_lng_out -= 2 * M_PI;
 }

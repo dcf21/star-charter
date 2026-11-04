@@ -49,14 +49,14 @@
     }
 
 //! colour_from_string - Convert a string representation of a colour in the form <r,g,b,a> into a colour structure.
-//! \param input - String representation of a colour, in the form <r,g,b,a>, with each component in range 0-1.
+//! \param [in] input - String representation of a colour, in the form <r,g,b,a>, with each component in range 0-1.
 //! \return - A colour structure
 
 colour colour_from_string(const char *input) {
     colour output;
     const char *in_scan = input;
     char buffer[FNAME_LENGTH];
-    str_comma_separated_list_scan(&in_scan, buffer);
+    str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
     {
         int l = (int) strlen(buffer);
         if (!valid_float(buffer, &l)) {
@@ -66,7 +66,7 @@ colour colour_from_string(const char *input) {
         }
     }
     output.red = get_float(buffer, NULL);
-    str_comma_separated_list_scan(&in_scan, buffer);
+    str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
     {
         int l = (int) strlen(buffer);
         if (!valid_float(buffer, &l)) {
@@ -76,7 +76,7 @@ colour colour_from_string(const char *input) {
         }
     }
     output.grn = get_float(buffer, NULL);
-    str_comma_separated_list_scan(&in_scan, buffer);
+    str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
     {
         int l = (int) strlen(buffer);
         if (!valid_float(buffer, &l)) {
@@ -88,7 +88,7 @@ colour colour_from_string(const char *input) {
     output.blu = get_float(buffer, NULL);
 
     // Alpha component defaults to 1 if not specified
-    str_comma_separated_list_scan(&in_scan, buffer);
+    str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
     if (buffer[0] == '\0') {
         output.alpha = 1;
     } else {
@@ -106,14 +106,15 @@ colour colour_from_string(const char *input) {
 //! \param [in] filename - The filename of the current file we are reading (shown in errors).
 //! \param [in] iteration_depth - The depth of iterative opening of included config files
 //! \param [in] file_line_number - The number of the current line in the file we are reading (shown in errors).
-//! \param [in|out] got_chart - Boolean indicating whether we have passed a "CHART" config block that we've not yet rendered.
+//! \param [in|out] got_chart - Boolean indicating whether we have passed a "CHART" config block that we've not yet
+//! rendered.
 //! \param [in] chart_defaults - chart_config data structure containing all our default chart settings.
 //! \param [out] this_chart_config - The configuration for the chart described by the current "CHART" config block.
 //! \param [in|out] settings_destination - The configuration structure we are currently reading settings into.
 //! \return - Boolean; 0 means line was parsed without error; 1 means there was a fatal error
 
-int process_configuration_file_line(char *line, const char *filename, const int iteration_depth, int file_line_number,
-                                    int *got_chart, chart_config *chart_defaults,
+int process_configuration_file_line(char *line, const char *filename, const int iteration_depth,
+                                    const int file_line_number, int *got_chart, chart_config *chart_defaults,
                                     chart_config *this_chart_config, chart_config **settings_destination) {
     // Check for NULL pointers
     if (line == NULL) {
@@ -174,8 +175,8 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         }
 
         // Parse requested file
-        int status = read_configuration_file(full_included_path, iteration_depth + 1, got_chart,
-                                             chart_defaults, this_chart_config, settings_destination);
+        const int status = read_configuration_file(full_included_path, iteration_depth + 1, got_chart,
+                                                   chart_defaults, this_chart_config, settings_destination);
 
         // Free malloced memory
         if (current_path != NULL) free(current_path);
@@ -227,8 +228,8 @@ int process_configuration_file_line(char *line, const char *filename, const int 
     readConfig_fetchValue(line, key_val);
 
     // Test whether the setting value is a valid floating point string
-    const int key_val_num_valid = valid_float(key_val, NULL);
     const double key_val_num = get_float(key_val, NULL);
+    const int key_val_num_valid = valid_float(key_val, NULL) && gsl_finite(key_val_num);
 
     // Quick shortcut
     chart_config *x = *settings_destination;
@@ -249,7 +250,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         CHECK_VALUE_NUMERIC("dec_central")
         x->ra0_is_set = 1;
         x->dec0_is_set = 1;
-        x->dec0 = key_val_num;
+        x->dec0 = fmod(key_val_num, 360.); // degrees
         if (x->dec0 > 90) x->dec0 = 90;
         if (x->dec0 < -90) x->dec0 = -90;
         return 0;
@@ -418,17 +419,20 @@ int process_configuration_file_line(char *line, const char *filename, const int 
     } else if (strcmp(key, "horizon_latitude") == 0) {
         //! horizon_latitude - Terrestrial latitude for which to show the local horizon; degrees
         CHECK_VALUE_NUMERIC("horizon_latitude")
-        x->horizon_latitude = key_val_num;
-        return 0;
-    } else if (strcmp(key, "horizon_latitude") == 0) {
-        //! horizon_latitude - Terrestrial latitude for which to show the local horizon; degrees
-        CHECK_VALUE_NUMERIC("horizon_latitude")
+        if ((key_val_num < -90) || (key_val_num > 90) || (!gsl_finite(key_val_num))) {
+            char msg[FNAME_LENGTH];
+            snprintf(msg, FNAME_LENGTH,
+                     "Invalid value of %g for <horizon_latitude>. Value must be between -90 and 90.",
+                     key_val_num);
+            stch_error(msg);
+            return 1;
+        }
         x->horizon_latitude = key_val_num;
         return 0;
     } else if (strcmp(key, "horizon_longitude") == 0) {
         //! horizon_longitude - Terrestrial longitude for which to show the local horizon; degrees
         CHECK_VALUE_NUMERIC("horizon_longitude")
-        x->horizon_longitude = key_val_num;
+        x->horizon_longitude = fmod(key_val_num, 360.);
         return 0;
     } else if (strcmp(key, "horizon_col") == 0) {
         //! horizon_col - Colour to use when drawing a line around the horizon.
@@ -476,13 +480,20 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! julian_date - Julian date for which to show local horizon, with which to measure alt/az, and for which
         //! to show the positions of solar system bodies.
         CHECK_VALUE_NUMERIC("julian_date")
+        if ((key_val_num < -1e8) || (key_val_num > 1e8) || (!gsl_finite(key_val_num))) {
+            char msg[FNAME_LENGTH];
+            snprintf(msg, FNAME_LENGTH,
+                     "Invalid Julian date of %.12g. Value must be between -1e8 and 1e8.", key_val_num);
+            stch_error(msg);
+            return 1;
+        }
         x->julian_date = key_val_num;
         return 0;
     } else if (strcmp(key, "time_standard") == 0) {
         //! time_standard - The time standard to use when interpreting Julian day number inputs. Options are: `utc`
         //! (Coordinated Universal Time; default) or `tt` (Terrestrial Time).
-        if (strcmp(key_val, "utc") == 0) x->star_style = SW_TIME_STANDARD_UTC;
-        else if (strcmp(key_val, "tt") == 0) x->star_style = SW_TIME_STANDARD_TT;
+        if (strcmp(key_val, "utc") == 0) x->time_standard = SW_TIME_STANDARD_UTC;
+        else if (strcmp(key_val, "tt") == 0) x->time_standard = SW_TIME_STANDARD_TT;
         else {
             snprintf(temp_err_string, FNAME_LENGTH,
                      "Bad input file. time_standard should equal 'utc', or 'tt'.");
@@ -494,6 +505,13 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! ra_dec_epoch - The epoch of the equatorial (RA, Dec) coordinate grid to draw; Julian day number.
         //! Default: 2451545 (J2000.0)
         CHECK_VALUE_NUMERIC("ra_dec_epoch")
+        if ((key_val_num < -1e8) || (key_val_num > 1e8) || (!gsl_finite(key_val_num))) {
+            char msg[FNAME_LENGTH];
+            snprintf(msg, FNAME_LENGTH,
+                     "Invalid ra_dec_epoch of %.12g. Value must be between -1e8 and 1e8.", key_val_num);
+            stch_error(msg);
+            return 1;
+        }
         x->ra_dec_epoch = key_val_num;
         return 0;
     } else if (strcmp(key, "meteor_radiant") == 0) {
@@ -524,6 +542,18 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! at `julian_date`
         CHECK_VALUE_NUMERIC("show_solar_system")
         x->show_solar_system = (int) key_val_num;
+        return 0;
+    } else if (strcmp(key, "show_sun_in_front_of_ground") == 0) {
+        //! show_sun_in_front_of_ground - Boolean (0 or 1) indicating whether to show the Sun's position, even when
+        //! it is below the horizon. Default: 1.
+        CHECK_VALUE_NUMERIC("show_sun_in_front_of_ground")
+        x->show_sun_in_front_of_ground = (int) key_val_num;
+        return 0;
+    } else if (strcmp(key, "show_planets_in_front_of_ground") == 0) {
+        //! show_planets_in_front_of_ground - Boolean (0 or 1) indicating whether to show the positions of the planets,
+        //! even when they are below the horizon. Default: 0.
+        CHECK_VALUE_NUMERIC("show_planets_in_front_of_ground")
+        x->show_planets_in_front_of_ground = (int) key_val_num;
         return 0;
     } else if (strcmp(key, "solar_system_labels") == 0) {
         //! solar_system_labels - The list of labels to show next to the selected solar system bodies. If multiple
@@ -1111,12 +1141,30 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         CHECK_VALUE_NUMERIC("must_label_brighter_than")
         x->must_label_brighter_than = (int) key_val_num;
         return 0;
+    } else if (strcmp(key, "highlight_objects") == 0) {
+        //! highlight_objects - Comma-separated list of object names that we must highlight.
+        const char *in_scan = key_val;
+        while (*in_scan != '\0') {
+            char buffer[LSTR_LENGTH];
+            str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
+            if (strlen(buffer) > 0) {
+                if (x->highlight_objects_length >= N_CUSTOM_LABELS_MAX) {
+                    snprintf(temp_err_string, FNAME_LENGTH,
+                             "Bad input file. Too many entries for <highlight_objects>.");
+                    stch_error(temp_err_string);
+                    return 1;
+                }
+                snprintf(x->highlight_objects[x->highlight_objects_length], OBJECT_LABEL_LENGTH, "%s", buffer);
+                x->highlight_objects_length++;
+            }
+        }
+        return 0;
     } else if (strcmp(key, "must_label_objects") == 0) {
         //! must_label_objects - Comma-separated list of object names that we must display.
         const char *in_scan = key_val;
         while (*in_scan != '\0') {
             char buffer[LSTR_LENGTH];
-            str_comma_separated_list_scan(&in_scan, buffer);
+            str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
             if (strlen(buffer) > 0) {
                 if (x->must_label_objects_length >= N_CUSTOM_LABELS_MAX) {
                     snprintf(temp_err_string, FNAME_LENGTH,
@@ -1134,7 +1182,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         const char *in_scan = key_val;
         while (*in_scan != '\0') {
             char buffer[LSTR_LENGTH];
-            str_comma_separated_list_scan(&in_scan, buffer);
+            str_comma_separated_list_scan(&in_scan, buffer, sizeof(buffer));
             if (strlen(buffer) > 0) {
                 if (x->must_not_label_objects_length >= N_CUSTOM_LABELS_MAX) {
                     snprintf(temp_err_string, FNAME_LENGTH,
@@ -1396,7 +1444,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         return 0;
     } else if (strcmp(key, "great_circle_line_width") == 0) {
         //! great_circle_line_width - Line width to use when marking great circles on the sky (e.g. the equator
-        //! and the ecliptic). Default 0.64.
+        //! and the ecliptic). Default 2.
         CHECK_VALUE_NUMERIC("great_circle_line_width")
         x->great_circle_line_width = key_val_num;
         return 0;
@@ -1406,7 +1454,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         x->great_circle_dotted = (int) key_val_num;
         return 0;
     } else if (strcmp(key, "grid_line_width") == 0) {
-        //! grid_line_width - Line width to use when drawing grid lines. Default 0.47.
+        //! grid_line_width - Line width to use when drawing grid lines. Default 1.5.
         CHECK_VALUE_NUMERIC("grid_line_width")
         x->coordinate_grid_line_width = key_val_num;
         return 0;
@@ -1429,7 +1477,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         x->constellations_label_shadow = (int) key_val_num;
         return 0;
     } else if (strcmp(key, "constellation_sticks_line_width") == 0) {
-        //! constellation_sticks_line_width - Line width to use when drawing constellation stick figures. Default 0.47.
+        //! constellation_sticks_line_width - Line width to use when drawing constellation stick figures. Default 1.6.
         CHECK_VALUE_NUMERIC("constellation_sticks_line_width")
         x->constellations_sticks_line_width = key_val_num;
         return 0;
@@ -1450,7 +1498,8 @@ int process_configuration_file_line(char *line, const char *filename, const int 
 //! read_configuration_file - Read an input configuration file, line by line
 //! \param [in] filename - The filename of the file to read, or NULL to read from stdin
 //! \param [in] iteration_depth - The depth of iterative opening of included config files
-//! \param [in|out] got_chart - Boolean indicating whether we have passed a "CHART" config block that we've not yet rendered.
+//! \param [in|out] got_chart - Boolean indicating whether we have passed a "CHART" config block that we've not yet
+//! rendered.
 //! \param [in] chart_defaults - chart_config data structure containing all our default chart settings.
 //! \param [out] this_chart_config - The configuration for the chart described by the current "CHART" config block.
 //! \param [in|out] settings_destination - The configuration structure we are currently reading settings into.
@@ -1481,9 +1530,9 @@ int read_configuration_file(const char *filename, const int iteration_depth,
         file_line_number++;
 
         // Process line of configuration file
-        int status = process_configuration_file_line(line, filename, iteration_depth,
-                                                     file_line_number, got_chart, chart_defaults,
-                                                     this_chart_config, settings_destination);
+        const int status = process_configuration_file_line(line, filename, iteration_depth,
+                                                           file_line_number, got_chart, chart_defaults,
+                                                           this_chart_config, settings_destination);
         if (status) return 1;
     }
 

@@ -24,16 +24,21 @@
 #ifndef ERRORREPORT_H
 #define ERRORREPORT_H 1
 
+#include <stdio.h>
+
 extern char temp_err_string[];
 
 void galmap_error(char *msg);
 
-void galmap_fatal(char *file, int line, char *msg);
+void galmap_fatal(const char *file, int line, const char *msg);
 
-void galmap_warning(char *msg);
+void galmap_warning(const char *msg);
 
-void galmap_report(char *msg);
+void galmap_report(const char *msg);
 
 void galmap_log(char *msg);
+
+void dcf_fread(void *ptr, size_t size, size_t n_requested, FILE *stream,
+               const char *input_filename, const char *source_file, int source_line);
 
 #endif
