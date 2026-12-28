@@ -350,13 +350,14 @@ void draw_chart_edging(cairo_page *p, chart_config *s) {
             const double dh = 1.05, dv = 1.08;
             const double a = s->position_angle * M_PI / 180;
             const colour black = (colour) {0, 0, 0, 1};
+            // E/W are vertically centred and aligned outward, like N/S.
             chart_label(p, s, black, "N",
                         &(label_position)
                                 {-dh * sin(a), -dv * cos(a), 0, 0, 0, 0, -1},
                         1, 0, 0, 2.5, 1, 0, 0, -1);
             chart_label(p, s, black, "E",
                         &(label_position)
-                                {-dh * sin(a + DEG90), -dv * cos(a + DEG90), 0, 0, 0, 0, -1},
+                                {-dh * sin(a + DEG90), -dv * cos(a + DEG90), 0, 0, 0, 1, 0},
                         1, 0, 0, 2.5, 1, 0, 0, -1);
             chart_label(p, s, black, "S",
                         &(label_position)
@@ -364,7 +365,7 @@ void draw_chart_edging(cairo_page *p, chart_config *s) {
                         1, 0, 0, 2.5, 1, 0, 0, -1);
             chart_label(p, s, black, "W",
                         &(label_position)
-                                {-dh * sin(a + DEG270), -dv * cos(a + DEG270), 0, 0, 0, 0, 1},
+                                {-dh * sin(a + DEG270), -dv * cos(a + DEG270), 0, 0, 0, -1, 0},
                         1, 0, 0, 2.5, 1, 0, 0, -1);
         }
 
