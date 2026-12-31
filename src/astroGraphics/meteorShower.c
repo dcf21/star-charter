@@ -1,7 +1,7 @@
 // meteorShower.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -64,10 +64,10 @@ void plot_meteor_showers(chart_config *s, cairo_page *page) {
         double x, y; // radians in tangent plane
         plane_project(&x, &y, s, ra_radiant_j2000 * M_PI / 180, dec_radiant_j2000 * M_PI / 180, epoch_j2000, 0);
 
-        // Ignore this star if it falls outside the plot area
+        // Ignore this radiant if it falls outside the plot area
         if ((!gsl_finite(x)) || (!gsl_finite(y)) ||
             (x < s->x_min) || (x > s->x_max) || (y < s->y_min) || (y > s->y_max)) {
-            return;
+            continue;
         }
 
         // Draw radiant marker

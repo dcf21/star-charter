@@ -1,7 +1,7 @@
 // precession.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <math.h>
@@ -112,7 +112,7 @@ void ra_dec_switch_epoch(const double jd_in, const double jd_out, const double r
     *ra_epoch_out = fmod(atan2(a, b) + z, 2 * M_PI);
 
     if (c < cosSmallAngle) {
-        *dec_epoch_out = asin(c);
+        *dec_epoch_out = asin(gsl_max(-1, gsl_min(1, c)));  // Rounding errors may make |c| > 1 at the poles
     } else {
         *dec_epoch_out = acos(hypot(a, b)); // near pole
     }
@@ -233,7 +233,7 @@ void ecl_switch_epoch(const double jd_in, const double jd_out, const double ecl_
     *ecl_lng_out = fmod(p + pi - atan2(A, B), 2 * M_PI);
 
     if (C < cosSmallAngle) {
-        *ecl_lat_out = asin(C);
+        *ecl_lat_out = asin(gsl_max(-1, gsl_min(1, C)));  // Rounding errors may make |C| > 1 at the poles
     } else {
         *ecl_lat_out = acos(hypot(A, B)); // near pole
     }

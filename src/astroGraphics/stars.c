@@ -1,7 +1,7 @@
 // stars.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -27,6 +27,7 @@
 
 #include <gsl/gsl_math.h>
 
+#include "astroGraphics/constellations.h"
 #include "astroGraphics/starListReader.h"
 #include "astroGraphics/stars.h"
 #include "astroGraphics/stars_ancient.h"
@@ -36,6 +37,7 @@
 #include "vectorGraphics/cairo_page.h"
 #include "vectorGraphics/label_arranger.h"
 
+static int star_drawn_at_resolution(const chart_config *s, const star_definition *sd);
 
 //! strcmp_ascii - Compare two strings, on the basis of ASCII characters only, ignoring UTF8 characters
 //! \param [in] in1 - First string
@@ -50,9 +52,6 @@ int strcmp_ascii(const char *in1, const char *in2) {
     buffer1[j1] = buffer2[j2] = '\0';
     return strcmp(buffer1, buffer2);
 }
-
-//! Maximum number of <mag_step> intervals allowed between <mag_max> and <mag_min>
-#define STAR_HISTOGRAM_MAX_LEN (128)
 
 //! Absolute limits on magnitudes of stars in the input dataset
 const double CATALOGUE_MAG_MAX = -2.0;
@@ -75,17 +74,21 @@ void tweak_magnitude_limits(chart_config *s) {
     // Read the header information from the binary catalogue
     tiling_information tiles = read_binary_star_catalogue_headers(file);
 
-    // A histogram of the number of stars in each <mag_step> interval
-    int star_histogram[STAR_HISTOGRAM_MAX_LEN + 1];
-
-    // Zero the histogram we're going to create of the magnitudes of the stars
-    for (int j = 0; j <= STAR_HISTOGRAM_MAX_LEN; j++) star_histogram[j] = 0;
-
-    // Work out how many histogram bins lie between <mag_max> and <mag_min>
+    // Work out how many histogram bins lie between <CATALOGUE_MAG_MAX> and <CATALOGUE_MAG_MIN>
     const int histogram_bins = (int) floor((CATALOGUE_MAG_MIN - CATALOGUE_MAG_MAX) / s->mag_step);
+
+    // A histogram of the number of stars in each <mag_step> interval, which initially has zero in every bin
+    int *star_histogram = (int *) calloc(histogram_bins + 1, sizeof(int));
+    if (star_histogram == NULL) {
+        stch_fatal(__FILE__, __LINE__, "Malloc fail.");
+        exit(1);
+    }
 
     // Keep track of how many stars we have put into the histogram
     int included_stars = 0;
+
+    // Find the area of sky covered by this chart, so that we only read the parts of the catalogue that we need
+    const field_of_view_circle fov = find_field_of_view_circle(s);
 
     // Loop over each tiling level
     for (int level = 0;
@@ -104,7 +107,7 @@ void tweak_magnitude_limits(chart_config *s) {
             // Loop over RA tiles
             for (int ra_index = 0; ra_index < object_tilings[level].ra_bins; ra_index++) {
                 // Does this tile's sky area fall within field of view?
-                if (!test_if_tile_in_field_of_view(s, level, ra_index, dec_index)) continue;
+                if (!test_if_tile_in_field_of_view(&fov, level, ra_index, dec_index)) continue;
 
                 // Work out position of this tile in the binary file
                 const int tile_index_in_level = dec_index * object_tilings[level].ra_bins + ra_index;
@@ -120,12 +123,16 @@ void tweak_magnitude_limits(chart_config *s) {
                 for (int star_index = 0; star_index < tile->star_count; star_index++) {
                     // Read the star from disk
                     star_definition sd;
-                    fread(&sd, sizeof(star_definition), 1, file);
+                    if (read_star_from_binary_catalogue(file, s, &sd) != 0) break;
+
+                    // Draw a multiple-star system, or its components if the chart resolves them
+                    if (!star_drawn_at_resolution(s, &sd)) continue;
 
                     // Work out which histogram bin this star falls into
                     int mag_bin_index = (int) floor((sd.mag - CATALOGUE_MAG_MAX) / s->mag_step);
 
-                    // If the star is brighter than <mag_max>, pretend it has magnitude <mag_max> to avoid over-running array
+                    // If the star is brighter than <mag_max>, pretend it has magnitude <mag_max> to avoid over-running
+                    // array
                     if (mag_bin_index < 0) mag_bin_index = 0;
 
                     // Work out where star appears on chart
@@ -137,8 +144,8 @@ void tweak_magnitude_limits(chart_config *s) {
                         (y > s->y_max))
                         continue;
 
-                    // Add this star to the histogram
-                    star_histogram[mag_bin_index]++;
+                    // Add this star to the histogram, unless it is fainter than <CATALOGUE_MAG_MIN>
+                    if (mag_bin_index <= histogram_bins) star_histogram[mag_bin_index]++;
                     included_stars++;
                 }
             }
@@ -189,6 +196,8 @@ void tweak_magnitude_limits(chart_config *s) {
         }
     }
 
+    free(star_histogram);
+
     // Update the upper brightness limit
     s->mag_highest = gsl_max(s->mag_max, new_mag_max);
 
@@ -217,6 +226,32 @@ double get_star_size(const chart_config *s, const double mag) {
     const double pt = 1. / 72; // 1 pt
     const double size = 0.75 * 3 * pt * mag2 * 0.0014552083 * 60;
     return size;
+}
+
+//! star_drawn_at_resolution - Decide whether to draw a star. Multiple stars are listed both as a record for the whole
+//! system and as records for its components, which are never drawn together: the system is drawn while its components
+//! would merge into one dot, and the components once they would appear separately. They appear separately when their
+//! separation on the page is at least the radius of the dot for the whole system, and at least
+//! <multiple_star_resolution> mm. Every record in a hierarchy carries the magnitude of the outermost system in
+//! <resolve_mag>, so that the same test is applied to all of them.
+//! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
+//! \param [in] sd - The star
+//! \return - Boolean flag indicating whether to draw the star
+
+static int star_drawn_at_resolution(const chart_config *s, const star_definition *sd) {
+    // Stars which are not part of a multiple-star system are always drawn
+    if ((sd->resolve_min <= 0) && (sd->resolve_max <= 0)) return 1;
+
+    // The separation on the page (mm) at which the components of this system appear separately
+    const double dot_radius = get_star_size(s, sd->resolve_mag) * 25.4; // mm
+    const double separation_mm = gsl_max(s->multiple_star_resolution, dot_radius);
+
+    // Convert into an angle on the sky. <width> is in cm; <angular_width> is in radians.
+    const double resolution = (separation_mm / 10.) / s->width * s->angular_width;
+
+    if (resolution < sd->resolve_min) return 0;
+    if ((sd->resolve_max > 0) && (resolution >= sd->resolve_max)) return 0;
+    return 1;
 }
 
 //! draw_object_highlight - Add the path of an eight-pointed sparkle, used to highlight an object, to the current Cairo
@@ -320,6 +355,9 @@ void plot_stars_calculate_magnitude_range(chart_config *s, FILE *stars_data_file
     *star_mag_brightest = 30;
     *star_mag_faintest = -4;
 
+    // Find the area of sky covered by this chart, so that we only read the parts of the catalogue that we need
+    const field_of_view_circle fov = find_field_of_view_circle(s);
+
     // Loop over each tiling level
     for (int level = 0;
          (
@@ -333,7 +371,7 @@ void plot_stars_calculate_magnitude_range(chart_config *s, FILE *stars_data_file
             // Loop over RA tiles
             for (int ra_index = 0; ra_index < object_tilings[level].ra_bins; ra_index++) {
                 // Does this tile's sky area fall within field of view?
-                if (!test_if_tile_in_field_of_view(s, level, ra_index, dec_index)) continue;
+                if (!test_if_tile_in_field_of_view(&fov, level, ra_index, dec_index)) continue;
 
                 // Work out position of this tile in the binary stars_data_file
                 const int tile_index_in_level = dec_index * object_tilings[level].ra_bins + ra_index;
@@ -349,9 +387,13 @@ void plot_stars_calculate_magnitude_range(chart_config *s, FILE *stars_data_file
                 for (int star_index = 0; star_index < tile->star_count; star_index++) {
                     // Read the star from disk
                     star_definition sd;
-                    fread(&sd, sizeof(star_definition), 1, stars_data_file);
+                    if (read_star_from_binary_catalogue(stars_data_file, s, &sd) != 0) break;
 
-                    // Stars are sorted in order of brightness, so can stop processing this tile if we find one that is too faint
+                    // Draw a multiple-star system, or its components if the chart resolves them
+                    if (!star_drawn_at_resolution(s, &sd)) continue;
+
+                    // Stars are sorted in order of brightness, so can stop processing this tile if we find one that is
+                    // too faint
                     if (sd.mag > s->mag_min) break;
 
                     // Work out coordinates of this star on the star chart
@@ -396,6 +438,9 @@ void plot_stars_path(const chart_config *s, FILE *stars_data_file, const tiling_
         end_angle = 0;
     }
 
+    // Find the area of sky covered by this chart, so that we only read the parts of the catalogue that we need
+    const field_of_view_circle fov = find_field_of_view_circle(s);
+
     // Draw stars -- Loop over each tiling level
     for (int level = 0;
          (
@@ -409,7 +454,7 @@ void plot_stars_path(const chart_config *s, FILE *stars_data_file, const tiling_
             // Loop over RA tiles
             for (int ra_index = 0; ra_index < object_tilings[level].ra_bins; ra_index++) {
                 // Does this tile's sky area fall within field of view?
-                if (!test_if_tile_in_field_of_view(s, level, ra_index, dec_index)) continue;
+                if (!test_if_tile_in_field_of_view(&fov, level, ra_index, dec_index)) continue;
 
                 // Work out position of this tile in the binary stars_data_file
                 const int tile_index_in_level = dec_index * object_tilings[level].ra_bins + ra_index;
@@ -425,9 +470,13 @@ void plot_stars_path(const chart_config *s, FILE *stars_data_file, const tiling_
                 for (int star_index = 0; star_index < tile->star_count; star_index++) {
                     // Read the star from disk
                     star_definition sd;
-                    fread(&sd, sizeof(star_definition), 1, stars_data_file);
+                    if (read_star_from_binary_catalogue(stars_data_file, s, &sd) != 0) break;
 
-                    // Stars are sorted in order of brightness, so can stop processing this tile if we find one that is too faint
+                    // Draw a multiple-star system, or its components if the chart resolves them
+                    if (!star_drawn_at_resolution(s, &sd)) continue;
+
+                    // Stars are sorted in order of brightness, so can stop processing this tile if we find one that is
+                    // too faint
                     if (sd.mag > s->mag_min) break;
 
                     // Work out coordinates of this star on the star chart
@@ -478,6 +527,9 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
         cairo_clip(s->cairo_draw);
     }
 
+    // Find the area of sky covered by this chart, so that we only read the parts of the catalogue that we need
+    const field_of_view_circle fov = find_field_of_view_circle(s);
+
     // Draw stars -- Loop over each tiling level
     for (int level = 0;
          (
@@ -491,7 +543,7 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
             // Loop over RA tiles
             for (int ra_index = 0; ra_index < object_tilings[level].ra_bins; ra_index++) {
                 // Does this tile's sky area fall within field of view?
-                if (!test_if_tile_in_field_of_view(s, level, ra_index, dec_index)) continue;
+                if (!test_if_tile_in_field_of_view(&fov, level, ra_index, dec_index)) continue;
 
                 // Work out position of this tile in the binary stars_data_file
                 const int tile_index_in_level = dec_index * object_tilings[level].ra_bins + ra_index;
@@ -507,9 +559,13 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                 for (int star_index = 0; star_index < tile->star_count; star_index++) {
                     // Read the star from disk
                     star_definition sd;
-                    fread(&sd, sizeof(star_definition), 1, stars_data_file);
+                    if (read_star_from_binary_catalogue(stars_data_file, s, &sd) != 0) break;
 
-                    // Stars are sorted in order of brightness, so can stop processing this tile if we find one that is too faint
+                    // Draw a multiple-star system, or its components if the chart resolves them
+                    if (!star_drawn_at_resolution(s, &sd)) continue;
+
+                    // Stars are sorted in order of brightness, so can stop processing this tile if we find one that is
+                    // too faint
                     if (sd.mag > s->mag_min) break;
 
                     // Work out coordinates of this star on the star chart
@@ -528,8 +584,14 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
 
                     // Consider whether to write a text label nest to this star, and whether to highlight it
                     int label_must_display, object_must_highlight;
-                    const double label_priority = star_labelling_priority(
+                    double label_priority = star_labelling_priority(
                         s, sd.name3, sd.mag, label_counter, &label_must_display, &object_must_highlight);
+
+                    // Optionally, only label stars within the highlighted constellation
+                    if (isfinite(label_priority) &&
+                        !constellation_object_may_be_labelled(s, sd.ra * 12 / M_PI, sd.dec * 180 / M_PI)) {
+                        label_priority = GSL_NAN;
+                    }
 
                     // Draw a circular splodge on the star chart, or an eight-pointed star if it is highlighted
                     const double size_canvas = size * s->dpi; // Cairo pixels
@@ -556,13 +618,20 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                                                 &x_exclusion_0, &y_exclusion_0, s);
                         fetch_graph_coordinates(x_canvas + exclusion_radius, y_canvas + exclusion_radius,
                                                 &x_exclusion_1, &y_exclusion_1, s);
-                        chart_add_label_exclusion(page, s,
-                                                  x_exclusion_0, x_exclusion_1,
-                                                  y_exclusion_0, y_exclusion_1);
+                        // A label written over a faint star is still readable, so if a label has nowhere clear to
+                        // go, overlapping faint stars costs less than overlapping bright ones or other labels
+                        const double exclusion_weight = (sd.mag > 4) ? 0.2 : 1;
+                        chart_add_label_exclusion_weighted(page, s,
+                                                           x_exclusion_0, x_exclusion_1,
+                                                           y_exclusion_0, y_exclusion_1, exclusion_weight);
                     }
 
-                    // Labels which must be displayed are not added to the collision map
-                    const int label_add_to_collision_map = !label_must_display;
+                    // Add labels to the collision map, so labels placed later avoid them. This includes labels which
+                    // must be displayed, which are placed first and would otherwise be overwritten by later labels.
+                    const int label_add_to_collision_map = 1;
+
+                    // The font size of the text labels next to this star
+                    const double star_label_font_size = 1.2 * s->label_font_size_scaling * s->star_label_size;
 
                     if (isfinite(label_priority)) {
                         // Do we show an English name for this star?
@@ -592,12 +661,13 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                                                       show_cat + show_star_magnitude);
                         const int multiple_labels = (star_label_count > 1) && s->star_allow_multiple_labels;
 
-                        // How far should we move this label to the side of the star, to avoid writing text on top of the star?
+                        // How far should we move this label to the side of the star, to avoid writing text on top of
+                        // the star?
                         const double horizontal_offset = exclusion_radius + 0.075 * s->cm;
 
                         // Possible positions for the text labels next to this star
                         label_position label_positions[MAX_POINT_LABEL_POSITIONS];
-                        const int label_position_count = chart_label_point_positions(label_positions, x, y,
+                        const int label_position_count = chart_label_point_positions(label_positions, page, s, x, y,
                                                                                      horizontal_offset);
 
                         // Write an English name next to this star
@@ -610,9 +680,10 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
 
                             chart_label_buffer(page, s, s->star_label_col, temp_err_string,
                                                label_positions, label_position_count,
-                                               multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                               0, 0, 0, label_priority,
+                                               multiple_labels, 0, star_label_font_size,
+                                               s->star_label_bold, 0, 0, label_priority,
                                                label_must_display, label_add_to_collision_map);
+                            chart_label_buffer_allow_minor_collisions(page, POINT_LABEL_MINOR_COLLISION_LIMIT);
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
                         }
@@ -621,9 +692,10 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                         if (show_name1) {
                             chart_label_buffer(page, s, s->star_label_col, sd.name1,
                                                label_positions, label_position_count,
-                                               multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                               0, 0, 0, label_priority,
+                                               multiple_labels, 0, star_label_font_size,
+                                               s->star_label_bold, 0, 0, label_priority,
                                                label_must_display, label_add_to_collision_map);
+                            chart_label_buffer_allow_minor_collisions(page, POINT_LABEL_MINOR_COLLISION_LIMIT);
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
                         }
@@ -632,9 +704,10 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                         if (show_name5) {
                             chart_label_buffer(page, s, s->star_label_col, sd.name5,
                                                label_positions, label_position_count,
-                                               multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                               0, 0, 0, label_priority,
+                                               multiple_labels, 0, star_label_font_size,
+                                               s->star_label_bold, 0, 0, label_priority,
                                                label_must_display, label_add_to_collision_map);
+                            chart_label_buffer_allow_minor_collisions(page, POINT_LABEL_MINOR_COLLISION_LIMIT);
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
                         }
@@ -649,9 +722,10 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
 
                             chart_label_buffer(page, s, s->star_label_col, temp_err_string,
                                                label_positions, label_position_count,
-                                               multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                               0, 0, 0, label_priority,
+                                               multiple_labels, 0, star_label_font_size,
+                                               s->star_label_bold, 0, 0, label_priority,
                                                label_must_display, label_add_to_collision_map);
+                            chart_label_buffer_allow_minor_collisions(page, POINT_LABEL_MINOR_COLLISION_LIMIT);
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
                         }
@@ -663,25 +737,28 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                                 snprintf(temp_err_string, FNAME_LENGTH, "HIP%d", sd.hip_num);
                                 chart_label_buffer(page, s, s->star_label_col, temp_err_string,
                                                    label_positions, label_position_count,
-                                                   multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                                   0, 0, 0, label_priority,
+                                                   multiple_labels, 0, star_label_font_size,
+                                                   s->star_label_bold, 0, 0, label_priority,
                                                    label_must_display, label_add_to_collision_map);
+                                chart_label_buffer_allow_minor_collisions(page, POINT_LABEL_MINOR_COLLISION_LIMIT);
                             } else if ((s->star_catalogue == SW_CAT_YBSC) && (sd.ybsn_num > 0)) {
                                 // Write an HR number (i.e. Yale Bright Star Catalog number)
                                 snprintf(temp_err_string, FNAME_LENGTH, "HR%d", sd.ybsn_num);
                                 chart_label_buffer(page, s, s->star_label_col, temp_err_string,
                                                    label_positions, label_position_count,
-                                                   multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                                   0, 0, 0, label_priority,
+                                                   multiple_labels, 0, star_label_font_size,
+                                                   s->star_label_bold, 0, 0, label_priority,
                                                    label_must_display, label_add_to_collision_map);
+                                chart_label_buffer_allow_minor_collisions(page, POINT_LABEL_MINOR_COLLISION_LIMIT);
                             } else if ((s->star_catalogue == SW_CAT_HD) && (sd.hd_num > 0)) {
                                 // Write a Henry Draper number
                                 snprintf(temp_err_string, FNAME_LENGTH, "HD%d", sd.hd_num);
                                 chart_label_buffer(page, s, s->star_label_col, temp_err_string,
                                                    label_positions, label_position_count,
-                                                   multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                                   0, 0, 0, label_priority,
+                                                   multiple_labels, 0, star_label_font_size,
+                                                   s->star_label_bold, 0, 0, label_priority,
                                                    label_must_display, label_add_to_collision_map);
+                                chart_label_buffer_allow_minor_collisions(page, POINT_LABEL_MINOR_COLLISION_LIMIT);
                             }
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
@@ -697,9 +774,10 @@ int plot_stars_draw(chart_config *s, cairo_page *page, FILE *stars_data_file, co
                             }
                             chart_label_buffer(page, s, s->star_label_col, label_buffer,
                                                label_positions, label_position_count,
-                                               multiple_labels, 0, 1.2 * s->label_font_size_scaling,
-                                               0, 0, 0, label_priority - 0.000001,
+                                               multiple_labels, 0, star_label_font_size,
+                                               s->star_label_bold, 0, 0, label_priority - 0.000001,
                                                label_must_display, label_add_to_collision_map);
+                            chart_label_buffer_allow_minor_collisions(page, POINT_LABEL_MINOR_COLLISION_LIMIT);
                             label_counter++;
                             if (!s->star_allow_multiple_labels) continue;
                         }

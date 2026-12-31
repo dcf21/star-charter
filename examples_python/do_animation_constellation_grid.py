@@ -24,7 +24,7 @@ from dcf_ast import julian_day
 
 
 class AnimationBuilderConstellationGrid(AnimationBuilder):
-    def __init__(self):
+    def __init__(self) -> None:
         """
         Configure animation settings.
         """

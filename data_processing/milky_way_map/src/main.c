@@ -1,7 +1,7 @@
 // main.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 // We process Axel Mellinger's photograph of the Milky Way to produce some shading which we use in the
@@ -43,7 +43,7 @@
 //! \param [out] b_out - Galactic latitude (radians)
 
 void galactic_project(const double ra_j2000, const double dec_j2000, double *l_out, double *b_out) {
-    const double l_cp = 123.932 * M_PI / 180; // radians
+    const double l_cp = 122.93192 * M_PI / 180; // Galactic longitude of the north celestial pole (J2000); radians
     const double ra_gp = 192.85948 * M_PI / 180; // radians
     const double dec_gp = 27.12825 * M_PI / 180; // radians
 

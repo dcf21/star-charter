@@ -1,7 +1,7 @@
 // stars.h
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #ifndef STAR_LIST_READER_H
@@ -56,6 +56,13 @@ typedef struct {
     star_tile_info *tile_info; // Information about every tile, in every level of the tiling hierarchy
 } tiling_information;
 
+//! field_of_view_circle - A circle on the sky which encloses everything that a star chart shows
+typedef struct {
+    double ra; // The centre of the circle; radians; J2000.0
+    double dec; // The centre of the circle; radians; J2000.0
+    double radius; // The radius of the circle; radians
+} field_of_view_circle;
+
 //! star_definition - A structure to represent all of the data that describes a star
 typedef struct {
     char name1[10]; // Bayer letter
@@ -64,10 +71,18 @@ typedef struct {
     char name4[24]; // Catalogue designation, e.g. V337_Car
     char name5[6]; // Flamsteed number
     int hd_num, hip_num, ybsn_num; // Catalogue numbers for this star; 0 for null
-    double ra; // radians, J2000.0
-    double dec; // radians, J2000.0
+    double ra; // radians, ICRS (J2000.0 equinox), epoch J2000.0
+    double dec; // radians, ICRS (J2000.0 equinox), epoch J2000.0
+    double pm_ra; // proper motion, mu_alpha * cos(delta), radians per Julian year
+    double pm_dec; // proper motion, mu_delta, radians per Julian year
     double mag, mag_bv;
     double parallax, distance;
+    // Multiple stars are listed both as a record for the whole system and as records for its components. A chart
+    // which resolves an angle r draws this record only if resolve_min <= r < resolve_max, so that it draws either the
+    // system or its components, never both. Radians; resolve_max is zero if there is no upper limit. The chart works
+    // out r from the size of the dot it draws for a star of magnitude <resolve_mag>, the magnitude of the outermost
+    // system of the hierarchy, so that it uses the same r for every record in the hierarchy.
+    double resolve_min, resolve_max, resolve_mag;
 } star_definition;
 
 extern const char *ascii_star_catalogue; // The filename for the ascii star catalogue
@@ -80,8 +95,18 @@ tiling_information read_binary_star_catalogue_headers(FILE *file);
 void write_binary_star_catalogue_headers(const tiling_information *tiles, FILE *out);
 void free_binary_star_catalogue_headers(tiling_information *tiles);
 
-int test_if_tile_in_field_of_view(const chart_config *s, int level, int ra_index, int dec_index);
+field_of_view_circle find_field_of_view_circle(const chart_config *s);
+
+int test_if_tile_in_field_of_view(const field_of_view_circle *fov, int level, int ra_index, int dec_index);
 
 void star_list_to_binary();
+
+void proper_motion_propagate(double ra, double dec, double pm_ra, double pm_dec, double julian_date_tt,
+                             double *ra_out, double *dec_out);
+
+void star_position_at_epoch(const star_definition *sd, double julian_date_tt, double *ra_out, double *dec_out);
+
+int read_star_from_binary_catalogue(FILE *file, const chart_config *s, star_definition *sd);
+
 
 #endif

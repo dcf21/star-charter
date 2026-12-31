@@ -3,7 +3,7 @@
 # merge.py
 #
 # -------------------------------------------------
-# Copyright 2015-2026 Dominic Ford
+# Copyright 2015-2027 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -18,7 +18,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+# along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 # -------------------------------------------------
 
 import copy
@@ -555,6 +555,14 @@ def read_open_ngc(obj_list: List[Dict[str, Any]], ic_ptr: Dict[int, int], ngc_pt
             words: List[str] = line.split(";")
 
             def fetch(column: str) -> str:
+                """
+                Fetch the value of a named column from the current line of the OpenNGC catalogue.
+
+                :param column:
+                    The name of the column to fetch, as given in the catalogue's header line.
+                :return:
+                    The string value of the requested column.
+                """
                 return words[columns.index(column)]
 
             # Read object number within NGC / IC catalogue
@@ -964,7 +972,15 @@ if __name__ == "__main__":
 
     # Set up logging
     class InfoFilter(logging.Filter):
-        def filter(self, rec):
+        def filter(self, rec: logging.LogRecord) -> bool:
+            """
+            Filter log records so that only DEBUG and INFO messages are passed to stdout.
+
+            :param rec:
+                The log record to be filtered.
+            :return:
+                Boolean flag indicating whether this log record should be emitted.
+            """
             return rec.levelno in (logging.DEBUG, logging.INFO)
 
 

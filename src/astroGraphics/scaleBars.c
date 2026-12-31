@@ -1,7 +1,7 @@
 // scaleBars.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -142,7 +142,7 @@ void plot_scale_bars(chart_config *s, cairo_page *page) {
 
         // Create string label
         char label_text[FNAME_LENGTH];
-        snprintf(label_text, FNAME_LENGTH, "%.0f°", scale_degrees);
+        snprintf(label_text, FNAME_LENGTH, "%g°", scale_degrees);
         label_text[FNAME_LENGTH - 1] = '\0';
 
         // Draw arrow
@@ -159,7 +159,7 @@ void plot_scale_bars(chart_config *s, cairo_page *page) {
                                {x_tangent, y_tangent, 0, marker_margin * cos(pa), marker_margin * sin(pa), 0, 0},
                                {x_tangent, y_tangent, 0, -marker_margin * cos(pa), -marker_margin * sin(pa), 0, 0}
                            }, 2,
-                           0, 0, 1.6 * s->label_font_size_scaling,
+                           0, 0, 1.6 * s->label_font_size_scaling * s->scale_bar_label_size,
                            0, 0, 0, 0, 1, 0);
     }
 }

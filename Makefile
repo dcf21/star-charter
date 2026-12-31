@@ -1,7 +1,7 @@
 # Makefile for StarCharter
 # 
 # -------------------------------------------------
-# Copyright 2015-2026 Dominic Ford
+# Copyright 2015-2027 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -16,7 +16,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+# along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 # -------------------------------------------------
 
 CWD=$(shell pwd)
@@ -46,13 +46,12 @@ CORE_FILES = argparse/argparse.c astroGraphics/constellations.c astroGraphics/de
              astroGraphics/horizonGraphic.c astroGraphics/meteorShower.c astroGraphics/solarSystem.c \
              astroGraphics/starListReader.c astroGraphics/scaleBars.c astroGraphics/stars.c \
              astroGraphics/stars_ancient.c astroGraphics/textAnnotations.c astroGraphics/zenith.c \
-             coreUtils/asciiDouble.c coreUtils/errorReport.c coreUtils/makeRasters.c \
-             ephemCalc/constellations.c ephemCalc/magnitudeEstimate.c ephemCalc/jpl.c \
-             ephemCalc/orbitalElements.c listTools/ltDict.c listTools/ltList.c listTools/ltMemory.c \
-             listTools/ltStringProc.c mathsTools/deltaT.c mathsTools/julianDate.c mathsTools/precession.c \
+             coreUtils/asciiDouble.c coreUtils/binaryCache.c coreUtils/errorReport.c coreUtils/makeRasters.c \
+             ephemCalc/constellations.c ephemCalc/magnitudeEstimate.c ephemCalc/meeus.c ephemCalc/jpl.c \
+             ephemCalc/orbitalElements.c mathsTools/deltaT.c mathsTools/julianDate.c mathsTools/precession.c \
              mathsTools/projection.c mathsTools/sphericalTrig.c png/image_in.c settings/chart_config.c \
-             settings/read_config.c settings/render_chart.c vectorGraphics/arrowDraw.c \
-             vectorGraphics/cairo_page.c vectorGraphics/label_arranger.c vectorGraphics/lineDraw.c
+             settings/read_config.c settings/render_chart.c vectorGraphics/arrowDraw.c vectorGraphics/cairo_page.c \
+             vectorGraphics/label_arranger.c vectorGraphics/lineDraw.c
 
 CORE_HEADERS = argparse/argparse.h astroGraphics/constellations.h astroGraphics/deepSky.h \
                astroGraphics/deepSkyOutlines.h astroGraphics/ephemeris.h astroGraphics/galaxyMap.h \
@@ -60,14 +59,13 @@ CORE_HEADERS = argparse/argparse.h astroGraphics/constellations.h astroGraphics/
                astroGraphics/horizonGraphic.h astroGraphics/meteorShower.h astroGraphics/solarSystem.h \
                astroGraphics/starListReader.h astroGraphics/scaleBars.h astroGraphics/stars.h \
                astroGraphics/stars_ancient.h astroGraphics/textAnnotations.h astroGraphics/zenith.h \
-               coreUtils/asciiDouble.h coreUtils/errorReport.h coreUtils/makeRasters.h \
-               coreUtils/strConstants.h ephemCalc/alias.h ephemCalc/constellations.h \
-               ephemCalc/magnitudeEstimate.h ephemCalc/jpl.h ephemCalc/orbitalElements.h \
-               listTools/ltDict.h listTools/ltList.h listTools/ltMemory.h listTools/ltStringProc.h \
-               mathsTools/deltaT.h mathsTools/julianDate.h mathsTools/precession.h \
-               mathsTools/projection.h mathsTools/sphericalTrig.h png/image.h settings/chart_config.h \
-               settings/read_config.h settings/render_chart.h vectorGraphics/arrowDraw.h \
-               vectorGraphics/cairo_page.h vectorGraphics/label_arranger.h vectorGraphics/lineDraw.h
+               coreUtils/asciiDouble.h coreUtils/binaryCache.h coreUtils/errorReport.h coreUtils/makeRasters.h \
+               coreUtils/strConstants.h ephemCalc/alias.h ephemCalc/constellations.h ephemCalc/magnitudeEstimate.h \
+               ephemCalc/meeus.h ephemCalc/meeus_vsop87.h ephemCalc/jpl.h ephemCalc/orbitalElements.h \
+               mathsTools/deltaT.h mathsTools/julianDate.h mathsTools/precession.h mathsTools/projection.h \
+               mathsTools/sphericalTrig.h png/image.h settings/chart_config.h settings/read_config.h \
+               settings/render_chart.h vectorGraphics/arrowDraw.h vectorGraphics/cairo_page.h \
+               vectorGraphics/label_arranger.h vectorGraphics/lineDraw.h
 
 STARCHART_FILES = main.c
 
@@ -96,15 +94,15 @@ all: $(LOCAL_BINDIR)/starchart.bin $(LOCAL_BINDIR)/debug/starchart.bin $(LOCAL_B
 #
 
 $(LOCAL_OBJDIR)/%.o:               $(LOCAL_SRCDIR)/%.c $(ALL_HFILES)
-	mkdir -p $(LOCAL_OBJDIR) $(LOCAL_OBJDIR)/argparse $(LOCAL_OBJDIR)/astroGraphics $(LOCAL_OBJDIR)/coreUtils $(LOCAL_OBJDIR)/ephemCalc $(LOCAL_OBJDIR)/listTools $(LOCAL_OBJDIR)/mathsTools $(LOCAL_OBJDIR)/png $(LOCAL_OBJDIR)/settings $(LOCAL_OBJDIR)/vectorGraphics
+	mkdir -p $(LOCAL_OBJDIR) $(LOCAL_OBJDIR)/argparse $(LOCAL_OBJDIR)/astroGraphics $(LOCAL_OBJDIR)/coreUtils $(LOCAL_OBJDIR)/ephemCalc $(LOCAL_OBJDIR)/mathsTools $(LOCAL_OBJDIR)/png $(LOCAL_OBJDIR)/settings $(LOCAL_OBJDIR)/vectorGraphics
 	$(COMPILE) $(OPTIMISATION) $(NODEBUG) $(SWITCHES) $< -o $@
 
 $(LOCAL_OBJDIR)/%.debug.o:         $(LOCAL_SRCDIR)/%.c $(ALL_HFILES)
-	mkdir -p $(LOCAL_OBJDIR) $(LOCAL_OBJDIR)/argparse $(LOCAL_OBJDIR)/astroGraphics $(LOCAL_OBJDIR)/coreUtils $(LOCAL_OBJDIR)/ephemCalc $(LOCAL_OBJDIR)/listTools $(LOCAL_OBJDIR)/mathsTools $(LOCAL_OBJDIR)/png $(LOCAL_OBJDIR)/settings $(LOCAL_OBJDIR)/vectorGraphics
+	mkdir -p $(LOCAL_OBJDIR) $(LOCAL_OBJDIR)/argparse $(LOCAL_OBJDIR)/astroGraphics $(LOCAL_OBJDIR)/coreUtils $(LOCAL_OBJDIR)/ephemCalc $(LOCAL_OBJDIR)/mathsTools $(LOCAL_OBJDIR)/png $(LOCAL_OBJDIR)/settings $(LOCAL_OBJDIR)/vectorGraphics
 	$(COMPILE) $(OPTIMISATION) $(DEBUG)   $(SWITCHES) $< -o $@
 
 $(LOCAL_OBJDIR)/%.single_thread.o: $(LOCAL_SRCDIR)/%.c $(ALL_HFILES)
-	mkdir -p $(LOCAL_OBJDIR) $(LOCAL_OBJDIR)/argparse $(LOCAL_OBJDIR)/astroGraphics $(LOCAL_OBJDIR)/coreUtils $(LOCAL_OBJDIR)/ephemCalc $(LOCAL_OBJDIR)/listTools $(LOCAL_OBJDIR)/mathsTools $(LOCAL_OBJDIR)/png $(LOCAL_OBJDIR)/settings $(LOCAL_OBJDIR)/vectorGraphics
+	mkdir -p $(LOCAL_OBJDIR) $(LOCAL_OBJDIR)/argparse $(LOCAL_OBJDIR)/astroGraphics $(LOCAL_OBJDIR)/coreUtils $(LOCAL_OBJDIR)/ephemCalc $(LOCAL_OBJDIR)/mathsTools $(LOCAL_OBJDIR)/png $(LOCAL_OBJDIR)/settings $(LOCAL_OBJDIR)/vectorGraphics
 	$(COMPILE) $(OPTIMISATION) $(SINGLE_THREAD)   $(SWITCHES) $< -o $@
 
 #

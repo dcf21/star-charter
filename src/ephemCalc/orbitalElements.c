@@ -1,7 +1,7 @@
 // orbitalElements.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -30,6 +30,7 @@
 #include <gsl/gsl_math.h>
 
 #include "coreUtils/asciiDouble.h"
+#include "coreUtils/binaryCache.h"
 #include "coreUtils/errorReport.h"
 #include "coreUtils/strConstants.h"
 
@@ -183,8 +184,10 @@ int orbitalElements_startWritingBinaryData(orbitalElementSet *set) {
         ephem_log(msg);
     }
 
-    // Open binary data file
-    set->binary_data_file = fopen(set->binary_filename, "w+b");
+    // Open binary data file. We write to a temporary file, which is atomically moved into place once complete.
+    char tmp_filename[FNAME_LENGTH];
+    binary_cache_tmp_filename(set->binary_filename, tmp_filename, FNAME_LENGTH);
+    set->binary_data_file = fopen(tmp_filename, "w+b");
     if (set->binary_data_file == NULL) {
         return 1;
     }
@@ -887,7 +890,79 @@ int orbitalElements_readAsciiLine_planets(const char *line, orbitalElementSet *s
     return 1;
 }
 
-//! orbitalElements_readAsciiLine_asteroids - Read a line of an ASCII file containing orbital elements for asteroids
+//! orbitalElements_readColumn - Read a number from a fixed-width column of a line of text. Reading a fixed-width
+//! column (rather than reading from a starting position until the number ends) ensures that numbers in adjacent
+//! columns which happen to abut each other are not merged.
+//! @param [in] line - The line of text
+//! @param [in] line_length - The length of <line>
+//! @param [in] start - The index of the first character of the column
+//! @param [in] width - The width of the column, in characters
+//! @param [out] output - The number read from the column; NaN if the column is blank or does not contain a number
+//! @return - 1 if a valid number was read; 0 if the column was blank or did not contain a valid number
+
+static int orbitalElements_readColumn(const char *line, const int line_length, const int start, const int width,
+                                      double *output) {
+    char buffer[64];
+    *output = GSL_NAN;
+    if ((start < 0) || (start >= line_length) || (width <= 0) || (width >= (int) sizeof buffer)) return 0;
+
+    // Copy the column into a buffer
+    const int n = (width < line_length - start) ? width : (line_length - start);
+    memcpy(buffer, line + start, n);
+    buffer[n] = '\0';
+
+    // Strip leading and trailing whitespace
+    int end = n;
+    while ((end > 0) && (buffer[end - 1] > '\0') && (buffer[end - 1] <= ' ')) buffer[--end] = '\0';
+    const char *number = buffer;
+    while ((*number > '\0') && (*number <= ' ')) number++;
+    if (*number == '\0') return 0;
+
+    // The whole column must be a single valid number
+    int chars_valid = (int) strlen(number);
+    if (!valid_float(number, &chars_valid)) return 0;
+    *output = get_float(number, NULL);
+    return gsl_finite(*output);
+}
+
+//! orbitalElements_readDate - Read a calendar date in the format YYYYMMDD from a fixed-width column of a line of
+//! text, and convert it to a Julian date.
+//! @param [in] line - The line of text
+//! @param [in] line_length - The length of <line>
+//! @param [in] start - The index of the first character of the eight-character column
+//! @param [out] output - The Julian date; NaN if the column does not contain a valid date
+//! @return - 1 if a valid date was read; 0 otherwise
+
+static int orbitalElements_readDate(const char *line, const int line_length, const int start, double *output) {
+    double year, month, day;
+    *output = GSL_NAN;
+    if (!orbitalElements_readColumn(line, line_length, start, 4, &year)) return 0;
+    if (!orbitalElements_readColumn(line, line_length, start + 4, 2, &month)) return 0;
+    if (!orbitalElements_readColumn(line, line_length, start + 6, 2, &day)) return 0;
+    if ((month < 1) || (month > 12) || (day < 1) || (day > 31)) return 0;
+
+    int status = 0;
+    const double jd = julian_day((int) year, (int) month, (int) day, 0, 0, 0, &status, temp_err_string);
+    if (status) return 0;
+    *output = jd;
+    return 1;
+}
+
+//! orbitalElements_rejectLine - Report that a line of orbital elements has been rejected as invalid
+//! @param [in] set - The descriptor for the set of orbital elements we are reading
+//! @param [in] name - The name of the object whose orbital elements were rejected
+//! @param [in] reason - The reason the orbital elements were rejected
+//! @return - Zero, the number of objects read from the line
+
+static int orbitalElements_rejectLine(const orbitalElementSet *set, const char *name, const char *reason) {
+    char msg[LSTR_LENGTH];
+    snprintf(msg, sizeof msg, "Rejecting orbital elements for %s <%s>: %s", set->object_type, name, reason);
+    ephem_warning(msg);
+    return 0;
+}
+
+//! orbitalElements_readAsciiLine_asteroids - Read a line of an ASCII file containing orbital elements for asteroids,
+//! in the format of Lowell Observatory's astorb.dat.
 //! @param [in] line - The line of text containing the orbital elements
 //! @param [in|out] set - The descriptor for the set of orbital elements we are reading
 //! @param [out] output - The orbital elements that we read
@@ -906,7 +981,8 @@ int orbitalElements_readAsciiLine_asteroids(const char *line, orbitalElementSet 
     // Ignore blank lines and comment lines
     if (line[0] == '\0') return 0;
     if (line[0] == '#') return 0;
-    if (strlen(line) < 250) return 0;
+    const int line_length = (int) strlen(line);
+    if (line_length < 250) return 0;
 
     // Read asteroid number
     for (i = 0; (line[i] > '\0') && (line[i] <= ' '); i++);
@@ -925,69 +1001,72 @@ int orbitalElements_readAsciiLine_asteroids(const char *line, orbitalElementSet 
     strncpy(name, line + 7, i - 6);
     name[i - 6] = '\0';
 
-    // Read absolute magnitude
-    for (i = 42; (line[i] > '\0') && (line[i] <= ' '); i++);
-    output->absoluteMag = get_float(line + i, NULL);
+    // Read absolute magnitude and slope parameter
+    orbitalElements_readColumn(line, line_length, 42, 5, &output->absoluteMag);
+    orbitalElements_readColumn(line, line_length, 48, 5, &output->slopeParam_G);
 
-    // Read slope parameter
-    for (i = 48; (line[i] > '\0') && (line[i] <= ' '); i++);
-    output->slopeParam_G = get_float(line + i, NULL);
-
-    // Read number of days spanned by data used to derive orbit
-    int day_obs_span;
-    {
-        int j;
-        char buffer[8];
-        snprintf(buffer, 7, "%s", line + 94);
-        for (j = 0; (buffer[j] > '\0') && (buffer[j] <= ' '); j++);
-        day_obs_span = (int) get_float(buffer + j, NULL);
-    }
-
-    // Read the number of observations used to derive orbit
-    for (i = 100; (line[i] > '\0') && (line[i] <= ' '); i++);
-    const int obs_count = (int) get_float(line + i, NULL);
+    // Read number of days spanned by data used to derive orbit, and number of observations used
+    double day_obs_span, obs_count;
+    if (!orbitalElements_readColumn(line, line_length, 94, 6, &day_obs_span)) day_obs_span = 0;
+    if (!orbitalElements_readColumn(line, line_length, 100, 5, &obs_count)) obs_count = 0;
 
     // Orbit deemed secure if more than 10 yrs data
     output->secureOrbit = (day_obs_span > 3650) && (obs_count > 500);
 
-    // Now start reading orbital elements of the asteroid
-    {
-        for (i = 106; (line[i] > '\0') && (line[i] <= ' '); i++);
-        const double tmp = get_float(line + i, NULL);
-        // julian date
-        output->epochOsculation = julian_day(
-                (int) floor(tmp / 10000), ((int) floor(tmp / 100)) % 100,
-                ((int) floor(tmp)) % 100, 0, 0, 0, &i, temp_err_string);
+    // Read epoch of osculation -- julian date
+    if (!orbitalElements_readDate(line, line_length, 106, &output->epochOsculation)) {
+        return orbitalElements_rejectLine(set, name, "invalid epoch of osculation");
     }
 
-    // Read mean anomaly -- radians; J2000.0
-    for (i = 115; (line[i] > '\0') && (line[i] <= ' '); i++);
-    output->meanAnomaly = get_float(line + i, NULL) * M_PI / 180;
+    // Read orbital elements; angles in degrees; J2000.0
+    double mean_anomaly, arg_perihelion, long_asc_node, inclination, eccentricity, semi_major_axis;
+    if (!orbitalElements_readColumn(line, line_length, 115, 10, &mean_anomaly) ||
+        (mean_anomaly < 0) || (mean_anomaly > 360)) {
+        return orbitalElements_rejectLine(set, name, "invalid mean anomaly");
+    }
+    if (!orbitalElements_readColumn(line, line_length, 126, 10, &arg_perihelion) ||
+        (arg_perihelion < 0) || (arg_perihelion > 360)) {
+        return orbitalElements_rejectLine(set, name, "invalid argument of perihelion");
+    }
+    if (!orbitalElements_readColumn(line, line_length, 137, 10, &long_asc_node) ||
+        (long_asc_node < 0) || (long_asc_node > 360)) {
+        return orbitalElements_rejectLine(set, name, "invalid longitude of ascending node");
+    }
+    if (!orbitalElements_readColumn(line, line_length, 147, 10, &inclination) ||
+        (inclination < 0) || (inclination > 180)) {
+        return orbitalElements_rejectLine(set, name, "invalid inclination");
+    }
+    if (!orbitalElements_readColumn(line, line_length, 157, 11, &eccentricity) ||
+        (eccentricity < 0) || (eccentricity >= 1)) {
+        return orbitalElements_rejectLine(set, name, "invalid eccentricity");
+    }
+    if (!orbitalElements_readColumn(line, line_length, 168, 13, &semi_major_axis) || (semi_major_axis <= 0)) {
+        return orbitalElements_rejectLine(set, name, "invalid semi-major axis");
+    }
 
-    // Read argument of perihelion -- radians; J2000.0
-    for (i = 126; (line[i] > '\0') && (line[i] <= ' '); i++);
-    output->argumentPerihelion = get_float(line + i, NULL) * M_PI / 180;
+    // Mean anomaly -- radians; J2000.0
+    output->meanAnomaly = mean_anomaly * M_PI / 180;
 
-    // Read longitude of ascending node -- radians; J2000.0
-    for (i = 137; (line[i] > '\0') && (line[i] <= ' '); i++);
-    output->longAscNode = get_float(line + i, NULL) * M_PI / 180;
+    // Argument of perihelion -- radians; J2000.0
+    output->argumentPerihelion = arg_perihelion * M_PI / 180;
 
-    // Read inclination of orbit -- radians; J2000.0
-    for (i = 147; (line[i] > '\0') && (line[i] <= ' '); i++);
-    output->inclination = get_float(line + i, NULL) * M_PI / 180;
+    // Longitude of ascending node -- radians; J2000.0
+    output->longAscNode = long_asc_node * M_PI / 180;
 
-    // Read eccentricity of orbit -- dimensionless
-    for (i = 157; (line[i] > '\0') && (line[i] <= ' '); i++);
-    output->eccentricity = get_float(line + i, NULL);
+    // Inclination of orbit -- radians; J2000.0
+    output->inclination = inclination * M_PI / 180;
 
-    // Read semi-major axis of orbit -- AU
-    for (i = 168; (line[i] > '\0') && (line[i] <= ' '); i++);
-    output->semiMajorAxis = get_float(line + i, NULL);
+    // Eccentricity of orbit -- dimensionless
+    output->eccentricity = eccentricity;
+
+    // Semi-major axis of orbit -- AU
+    output->semiMajorAxis = semi_major_axis;
 
     return 1;
 }
 
-//! orbitalElements_readAsciiLine_comets - Read a line of an ASCII file containing orbital elements for comets
+//! orbitalElements_readAsciiLine_comets - Read a line of an ASCII file containing orbital elements for comets,
+//! in the format of the Minor Planet Center's Soft00Cmt.txt.
 //! @param [in] line - The line of text containing the orbital elements
 //! @param [in|out] set - The descriptor for the set of orbital elements we are reading
 //! @param [out] output - The orbital elements that we read
@@ -1006,7 +1085,8 @@ int orbitalElements_readAsciiLine_comets(const char *line, orbitalElementSet *se
     // Ignore blank lines and comment lines
     if (line[0] == '\0') return 0;
     if (line[0] == '#') return 0;
-    if (strlen(line) < 100) return 0;
+    const int line_length = (int) strlen(line);
+    if (line_length < 100) return 0;
 
     // Read comet name
     for (j = 102, k = 0; (line[j] != '(') && (line[j] != '\0') && (k < 23); j++, k++) {
@@ -1032,59 +1112,70 @@ int orbitalElements_readAsciiLine_comets(const char *line, orbitalElementSet *se
         name2[k] = '\0';
     }
 
-    // Read perihelion distance
-    const double perihelion_dist = get_float(line + 31, NULL);
+    // Read perihelion date. Historical comets may have a day number of zero (e.g. April 0 = March 31), so we compute
+    // the Julian date of the first day of the month, and add the (fractional) day number.
+    double perihelion_year, perihelion_month, perihelion_day;
+    if (!orbitalElements_readColumn(line, line_length, 14, 4, &perihelion_year) ||
+        !orbitalElements_readColumn(line, line_length, 19, 2, &perihelion_month) ||
+        !orbitalElements_readColumn(line, line_length, 22, 7, &perihelion_day) ||
+        (perihelion_month < 1) || (perihelion_month > 12) || (perihelion_day < 0) || (perihelion_day >= 32)) {
+        return orbitalElements_rejectLine(set, name2, "invalid perihelion date");
+    }
+    int status = 0;
+    const double perihelion_date = julian_day((int) perihelion_year, (int) perihelion_month, 1, 0, 0, 0,
+                                              &status, temp_err_string) + perihelion_day - 1;
+    if (status) return orbitalElements_rejectLine(set, name2, "invalid perihelion date");
 
-    // Read perihelion date
-    for (j = 14; (line[j] > '\0') && (line[j] <= ' '); j++);
-    const int perihelion_year = (int) get_float(line + j, NULL);
-    for (j = 19; (line[j] > '\0') && (line[j] <= ' '); j++);
-    const int perihelion_month = (int) get_float(line + j, NULL);
-    for (j = 22; (line[j] > '\0') && (line[j] <= ' '); j++);
-    const double perihelion_day = get_float(line + j, NULL);
+    // Read orbital elements; angles in degrees; J2000.0
+    double perihelion_dist, eccentricity, arg_perihelion, long_asc_node, inclination;
+    if (!orbitalElements_readColumn(line, line_length, 30, 9, &perihelion_dist) || (perihelion_dist <= 0)) {
+        return orbitalElements_rejectLine(set, name2, "invalid perihelion distance");
+    }
+    if (!orbitalElements_readColumn(line, line_length, 41, 8, &eccentricity) || (eccentricity < 0)) {
+        return orbitalElements_rejectLine(set, name2, "invalid eccentricity");
+    }
+    if (!orbitalElements_readColumn(line, line_length, 51, 8, &arg_perihelion) ||
+        (arg_perihelion < 0) || (arg_perihelion > 360)) {
+        return orbitalElements_rejectLine(set, name2, "invalid argument of perihelion");
+    }
+    if (!orbitalElements_readColumn(line, line_length, 61, 8, &long_asc_node) ||
+        (long_asc_node < 0) || (long_asc_node > 360)) {
+        return orbitalElements_rejectLine(set, name2, "invalid longitude of ascending node");
+    }
+    if (!orbitalElements_readColumn(line, line_length, 71, 8, &inclination) ||
+        (inclination < 0) || (inclination > 180)) {
+        return orbitalElements_rejectLine(set, name2, "invalid inclination");
+    }
 
-    // julian date
-    const double perihelion_date = julian_day(
-            perihelion_year, perihelion_month, (int) floor(perihelion_day),
-            ((int) floor(perihelion_day * 24)) % 24,
-            ((int) floor(perihelion_day * 24 * 60)) % 60,
-            ((int) floor(perihelion_day * 24 * 3600)) % 60,
-            &j, temp_err_string);
+    // The MPC gives an eccentricity of exactly one when there are too few observations to tell an orbit from a parabola.
+    // The semi-major axis of a parabola is infinite, so we use an eccentricity which is indistinguishably smaller. This
+    // is a power of two so that the perihelion distance can be recovered from the semi-major axis without rounding.
+    if (eccentricity == 1) eccentricity = 1 - ldexp(1, -40);
 
-    // Read eccentricity of orbit
-    for (j = 41; (line[j] > '\0') && (line[j] <= ' '); j++);
-    const double eccentricity = output->eccentricity = get_float(line + j, NULL);
+    output->eccentricity = eccentricity;
+    output->argumentPerihelion = arg_perihelion * M_PI / 180;
+    output->longAscNode = long_asc_node * M_PI / 180;
+    output->inclination = inclination * M_PI / 180;
 
-    // Read argument of perihelion, radians, J2000.0
-    for (j = 51; (line[j] > '\0') && (line[j] <= ' '); j++);
-    output->argumentPerihelion = get_float(line + j, NULL) * M_PI / 180;
-
-    // Read longitude of ascending node, radians, J2000.0
-    for (j = 61; (line[j] > '\0') && (line[j] <= ' '); j++);
-    output->longAscNode = get_float(line + j, NULL) * M_PI / 180;
-
-    // Read orbital inclination, radians, J2000.0
-    for (j = 71; (line[j] > '\0') && (line[j] <= ' '); j++);
-    output->inclination = get_float(line + j, NULL) * M_PI / 180;
-
-    // Read epoch of osculation, julian date
-    for (j = 81; (line[j] > '\0') && (line[j] <= ' '); j++);
-    const double tmp = get_float(line + j, NULL);
-    const double epoch = output->epochOsculation = julian_day((int) floor(tmp / 10000),
-                                                              ((int) floor(tmp / 100)) % 100,
-                                                              ((int) floor(tmp)) % 100, 0, 0, 0,
-                                                              &j,
-                                                              temp_err_string);
+    // Read epoch of osculation, julian date. The MPC leaves this blank for orbits (e.g. of historical comets) which
+    // were computed without planetary perturbations; we take these to osculate at perihelion.
+    double epoch;
+    {
+        int blank = 1;
+        for (j = 81; (j < 89) && (j < line_length); j++) if (line[j] > ' ') blank = 0;
+        if (blank) {
+            epoch = perihelion_date;
+        } else if (!orbitalElements_readDate(line, line_length, 81, &epoch)) {
+            return orbitalElements_rejectLine(set, name2, "invalid epoch of osculation");
+        }
+    }
+    output->epochOsculation = epoch;
 
     // Read absolute magnitude
-    for (j = 90; (line[j] > '\0') && (line[j] <= ' '); j++);
-    if (!valid_float(line + j, NULL)) output->absoluteMag = GSL_NAN;
-    else output->absoluteMag = get_float(line + j, NULL);
+    orbitalElements_readColumn(line, line_length, 90, 5, &output->absoluteMag);
 
     // Read slope parameter
-    for (j = 96; (line[j] > '\0') && (line[j] <= ' '); j++);
-    if (!valid_float(line + j, NULL)) output->slopeParam_n = 2;
-    else output->slopeParam_n = get_float(line + j, NULL);
+    if (!orbitalElements_readColumn(line, line_length, 95, 5, &output->slopeParam_n)) output->slopeParam_n = 2;
 
     // Calculate derived quantities
     output->secureOrbit = 1;
@@ -1161,7 +1252,7 @@ void orbitalElements_readAsciiDataFile(orbitalElementSet *set, const char *filen
             if (name_last_seen_at_file_index == file_index) {
                 char msg[LSTR_LENGTH];
                 sprintf(msg, "Duplicate orbital elements found for object <%s> / <%s>", name, name2);
-                ephem_log(msg);
+                if (DEBUG) ephem_log(msg);
                 continue;
             }
         }
@@ -1179,7 +1270,10 @@ void orbitalElements_readAsciiDataFile(orbitalElementSet *set, const char *filen
         }
 
         // Write object name to the binary file
+        // Zero the structure first, so that the unused bytes after each name are written to the binary file
+        // as zeros rather than uninitialised memory, making the file reproducible
         objectNames name_structure;
+        memset(&name_structure, 0, sizeof name_structure);
         name_structure.number = object_index;
         name_structure.last_seen_file_index = file_index;
         snprintf(name_structure.name, OBJECT_NAME_LENGTH, "%s", name);
@@ -1222,6 +1316,9 @@ void orbitalElements_readAsciiDataFiles(orbitalElementSet *set) {
     set->object_secure_count = 0;
     set->epoch_max_count = orbitalElements_maximumEpochCount(set);
     set->file_creation_epoch = (double) time(NULL);
+    // Zero these strings first, so that no bytes left over from a previously-read binary file are written out
+    memset(set->software_version, 0, sizeof(set->software_version));
+    memset(set->file_creation_hostname, 0, sizeof(set->file_creation_hostname));
     snprintf(set->software_version, sizeof(set->software_version), "%s", DCFVERSION);
     gethostname(set->file_creation_hostname, sizeof(set->file_creation_hostname));
     set->file_creation_hostname[sizeof(set->file_creation_hostname) - 1] = '\0';
@@ -1339,8 +1436,14 @@ void orbitalElements_readAsciiDataFiles(orbitalElementSet *set) {
     set->ready = 1;
     orbitalElements_writeHeaders(set);
 
-    // Close binary file
-    fclose(set->binary_data_file);
+    // Close binary file, and atomically move it into place
+    const int close_status = fclose(set->binary_data_file);
+    set->binary_data_file = NULL;
+    if ((close_status != 0) || (binary_cache_commit(set->binary_filename) != 0)) {
+        char msg[LSTR_LENGTH];
+        snprintf(msg, LSTR_LENGTH, "Could not write binary file <%s>.", set->binary_filename);
+        ephem_warning(msg);
+    }
 
     // Report outcomes
     if (DEBUG) {
@@ -1373,11 +1476,24 @@ int orbitalElements_readBinaryData(orbitalElementSet *set) {
     // Open binary data file
     set->binary_data_file = fopen(set->binary_filename, "rb");
     if (set->binary_data_file == NULL) {
-        // Read from ASCII
-        orbitalElements_readAsciiDataFiles(set);
+        // Take a lock, so that only one process regenerates the binary file at once. If another process is
+        // already doing so, this exits with a fatal error.
+        const int lock_fd = binary_cache_lock(set->binary_filename);
 
-        // Retry opening binary data file
+        // Another process may have finished regenerating the binary file between our check and taking the lock
         set->binary_data_file = fopen(set->binary_filename, "rb");
+
+        if (set->binary_data_file == NULL) {
+            // Read from ASCII
+            orbitalElements_readAsciiDataFiles(set);
+
+            // Retry opening binary data file
+            set->binary_data_file = fopen(set->binary_filename, "rb");
+        }
+
+        // Release lock
+        binary_cache_unlock(lock_fd);
+
         if (set->binary_data_file == NULL) {
             // Give up
             return 1;
@@ -1587,6 +1703,13 @@ int orbitalElements_fetch(const int set_index, const int object_index, const dou
     // Fetch all the available elements
     const int n = orbitalElements_binary_getElements(set, object_index, buffer, buffer_size);
 
+    // Some object numbers have no orbital elements, e.g. because there are gaps in the numbering, or because the
+    // object's elements could not be parsed
+    if (n < 1) {
+        free(buffer);
+        return 0;
+    }
+
     // Request falls before first epoch_requested
     if (epoch_requested <= buffer[0].epochOsculation) {
         // Logging update
@@ -1661,6 +1784,95 @@ int orbitalElements_fetch(const int set_index, const int object_index, const dou
     return 2;
 }
 
+//! orbitalElements_stumpff - Evaluate the Stumpff functions C(z) and S(z), which appear in the universal variable
+//! formulation of Kepler's equation.
+//! \param [in] z - The argument of the Stumpff functions
+//! \param [out] C - C(z) = (1 - cos(sqrt(z))) / z, or its equivalent for negative <z>
+//! \param [out] S - S(z) = (sqrt(z) - sin(sqrt(z))) / sqrt(z)^3, or its equivalent for negative <z>
+
+static void orbitalElements_stumpff(const double z, double *C, double *S) {
+    if (fabs(z) < 0.1) {
+        // Use a power series when <z> is small, since the expressions below suffer from rounding error
+        double term_C = 1. / 2, term_S = 1. / 6;
+        *C = *S = 0;
+        for (int i = 1; i <= 8; i++) {
+            *C += term_C;
+            *S += term_S;
+            term_C *= -z / ((2 * i + 1) * (2 * i + 2));
+            term_S *= -z / ((2 * i + 2) * (2 * i + 3));
+        }
+    } else if (z > 0) {
+        const double root = sqrt(z);
+        *C = (1 - cos(root)) / z;
+        *S = (root - sin(root)) / gsl_pow_3(root);
+    } else {
+        const double root = sqrt(-z);
+        *C = (1 - cosh(root)) / z;
+        *S = (sinh(root) - root) / gsl_pow_3(root);
+    }
+}
+
+//! orbitalElements_solveNearParabolic - Solve Kepler's equation for an orbit whose eccentricity is close to one, using
+//! the universal variable formulation (see, for example, section 3.7 of Curtis, Orbital Mechanics for Engineering
+//! Students). Unlike series expansions about a parabolic orbit, this is exact for all eccentricities, and at any time
+//! from perihelion. This matters for short-period sungrazing comets, such as 323P/SOHO.
+//! \param [in] q - The perihelion distance (AU)
+//! \param [in] e - The eccentricity
+//! \param [in] tau - The time since perihelion, multiplied by the Gaussian gravitational constant (AU^1.5)
+//! \param [out] v - The true anomaly (radians)
+//! \param [out] r - The distance from the Sun (AU)
+
+static void orbitalElements_solveNearParabolic(const double q, const double e, const double tau,
+                                               double *v, double *r) {
+    // Reciprocal of the semi-major axis; negative for hyperbolic orbits
+    const double alpha = (1 - e) / q;
+
+    // If the orbit is closed, find the time since the nearest perihelion passage
+    double tau_abs = fabs(tau);
+    double sign = (tau < 0) ? -1 : 1;
+    if (alpha > 0) {
+        const double period = 2 * M_PI / pow(alpha, 1.5);
+        const double tau_reduced = remainder(tau, period);
+        tau_abs = fabs(tau_reduced);
+        sign = (tau_reduced < 0) ? -1 : 1;
+    }
+
+    // The solution always lies between zero and the solution to q*chi = tau. If the orbit is closed, it also lies
+    // before aphelion.
+    double chi_min = 0;
+    double chi_max = tau_abs / q;
+    if (alpha > 0) chi_max = gsl_min(chi_max, M_PI / sqrt(alpha));
+
+    // Initial guess is the solution for a parabolic orbit
+    const double A = 1.5 * tau_abs / sqrt(2 * gsl_pow_3(q));
+    const double B = cbrt(A + sqrt(1 + A * A));
+    double chi = gsl_min(sqrt(2 * q) * (B - 1 / B), chi_max);
+    double C = 0.5, S = 1. / 6;
+
+    // Solve Kepler's equation using Newton's method, falling back on bisection if a step leaves the allowed range
+    for (int i = 0; i < 100; i++) {
+        orbitalElements_stumpff(alpha * gsl_pow_2(chi), &C, &S);
+        const double error = q * chi + e * gsl_pow_3(chi) * S - tau_abs;
+        const double gradient = q + e * gsl_pow_2(chi) * C;
+        if (error > 0) chi_max = chi;
+        else chi_min = chi;
+
+        double chi_new = chi - error / gradient;
+        if (!((chi_new >= chi_min) && (chi_new <= chi_max))) chi_new = (chi_min + chi_max) / 2;
+
+        const double step = fabs(chi_new - chi);
+        chi = chi_new;
+        if (step <= 1e-14 * chi) break;
+    }
+
+    // Convert the universal variable into a position within the plane of the orbit
+    orbitalElements_stumpff(alpha * gsl_pow_2(chi), &C, &S);
+    const double x_orbit = q - gsl_pow_2(chi) * C;
+    const double y_orbit = sign * sqrt(q * (1 + e)) * chi * (1 - alpha * gsl_pow_2(chi) * S);
+    *v = atan2(y_orbit, x_orbit);
+    *r = gsl_hypot(x_orbit, y_orbit);
+}
+
 //! orbitalElements_computeXYZ_fromElements - Main orbital elements computer - solves Kepler's equation to calculate
 //! an object's 3D position using a single set of orbital elements. Return 3D position in ICRF, in AU, relative to the
 //! Sun (not the solar system barycentre!!). z-axis points towards the J2000.0 north celestial pole.
@@ -1709,8 +1921,10 @@ void orbitalElements_computeXYZ_fromElements(const orbitalElements *orbital_elem
 
         double F0, F1, ratio = 0.5;
 
-        // Initial guess
-        F0 = M_hyperbolic;
+        // Initial guess. Starting from F0 = M fails when |M| is large, since Newton's method then only reduces F0 by ~1
+        // per iteration, and cosh(M) may overflow. When |M| is large, M ~ e sinh(F), so asinh(M / e) is a much better
+        // starting point.
+        F0 = asinh(M_hyperbolic / e);
 
         // Iteratively solve Kepler's equation
         for (int j = 0; ((j < 100) && (ratio > 1e-12)); j++) {
@@ -1759,23 +1973,10 @@ void orbitalElements_computeXYZ_fromElements(const orbitalElements *orbital_elem
         }
     } else {
         // Near-parabolic orbit
-        // See <https://stjarnhimlen.se/comp/ppcomp.html> section 19
-
-        const double k = 0.01720209895;
+        const double k = sqrt(ORBIT_CONST_GM_SOLAR / gsl_pow_3(ORBIT_CONST_ASTRONOMICAL_UNIT)) * 24 * 3600;
         const double q = a * (1 - e);
         const double ddt = (jd - orbital_elements->epochPerihelion);
-        const double A = 0.75 * ddt * k * sqrt((1 + e) / (gsl_pow_3(q)));
-        const double B = sqrt(1 + A * A);
-        const double W = pow(B + A, 0.333333333) - pow(B - A, 0.33333333);
-        const double F = (1 - e) / (1 + e);
-        const double A1 = (2. / 3) + (2. / 5) * gsl_pow_2(W);
-        const double A2 = (7. / 5) + (33. / 35) * gsl_pow_2(W) + (37. / 175) * gsl_pow_4(W);
-        const double A3 = gsl_pow_2(W) * ((432. / 175) + (956. / 1125) * gsl_pow_2(W) + (84. / 1575) * gsl_pow_4(W));
-        const double C = gsl_pow_2(W) / (1 + gsl_pow_2(W));
-        const double G = F * gsl_pow_2(C);
-        const double w = W * (1 + F * C * (A1 + A2 * G + A3 * gsl_pow_2(G)));
-        v = 2 * atan(w);
-        r = q * (1 + gsl_pow_2(w)) / (1 + gsl_pow_2(w) * F);
+        orbitalElements_solveNearParabolic(q, e, k * ddt, &v, &r);
     }
 
     // Position of object relative to the Sun, in ecliptic coordinates (Eq 8.34)
@@ -2042,11 +2243,27 @@ void orbitalElements_computeEphemeris(int bodyId, const double jd, double *x, do
         *z = sun_pos_z;
     }
 
-        // If the user's query was about the Moon, we already know that position too
+        // If the user's query was about the Moon, we need its position at the time the light left it
     else if (is_moon) {
-        *x = moon_pos_x + earth_pos_x;
-        *y = moon_pos_y + earth_pos_y;
-        *z = moon_pos_z + earth_pos_z;
+        // Look up the Moon's position, taking light travel time into account. The Earth moves by ~39 km in the ~1.3
+        // seconds that light takes to reach us from the Moon, and so the displacement of the Moon due to light travel
+        // time almost exactly cancels the ~20 arcsecond displacement due to aberration, which is applied below. If we
+        // neglected light travel time here, the Moon would be displaced by ~20 arcseconds.
+
+        // Calculate light travel time
+        const double distance = gsl_hypot3(moon_pos_x, moon_pos_y, moon_pos_z); // AU
+        const double light_travel_time = distance * ORBIT_CONST_ASTRONOMICAL_UNIT / ORBIT_CONST_SPEED_OF_LIGHT;
+        const double jd_emission = jd - light_travel_time / 86400;
+
+        // Look up the positions of the Earth-Moon centre of mass, and of the Moon relative to the Earth, at the time
+        // the light left the Moon
+        double emb_x, emb_y, emb_z, moon_x, moon_y, moon_z;
+        jpl_computeXYZ(2, jd_emission, &emb_x, &emb_y, &emb_z);
+        jpl_computeXYZ(9, jd_emission, &moon_x, &moon_y, &moon_z);
+
+        *x = emb_x + (1 - moon_earth_mass_ratio) * moon_x;
+        *y = emb_y + (1 - moon_earth_mass_ratio) * moon_y;
+        *z = emb_z + (1 - moon_earth_mass_ratio) * moon_z;
     }
 
         // Otherwise we need to use the orbital elements for the particular object the user was looking for,
@@ -2092,37 +2309,30 @@ void orbitalElements_computeEphemeris(int bodyId, const double jd, double *x, do
     earth_pos_y_future = EMY_future - moon_earth_mass_ratio * moon_pos_y_future;
     earth_pos_z_future = EMZ_future - moon_earth_mass_ratio * moon_pos_z_future;
 
-    // Equation (7.118) of the Explanatory Supplement - correct for aberration
-    if (!is_earth) {
-        const double u1[3] = {
-                *x - earth_pos_x,
-                *y - earth_pos_y,
-                *z - earth_pos_z
-        };
-        const double u1_mag = gsl_hypot3(u1[0], u1[1], u1[2]);
-        const double u[3] = {u1[0] / u1_mag, u1[1] / u1_mag, u1[2] / u1_mag};
-        const double eb_dot[3] = {
-                earth_pos_x_future - earth_pos_x,
-                earth_pos_y_future - earth_pos_y,
-                earth_pos_z_future - earth_pos_z
-        };
+    // Speed of light in AU per time step
+    const double c = ORBIT_CONST_SPEED_OF_LIGHT / ORBIT_CONST_ASTRONOMICAL_UNIT * eb_dot_timestep_sec;
 
-        // Speed of light in AU per time step
-        const double c = ORBIT_CONST_SPEED_OF_LIGHT / ORBIT_CONST_ASTRONOMICAL_UNIT * eb_dot_timestep_sec;
-        const double V[3] = {eb_dot[0] / c, eb_dot[1] / c, eb_dot[2] / c};
-        const double V_mag = gsl_hypot3(V[0], V[1], V[2]);
-        const double beta = sqrt(1 - gsl_pow_2(V_mag));
-        const double f1 = u[0] * V[0] + u[1] * V[1] + u[2] * V[2];
-        const double f2 = 1 + f1 / (1 + beta);
+    // Velocity of the Earth, as a fraction of the speed of light
+    const double earth_velocity[3] = {
+            (earth_pos_x_future - earth_pos_x) / c,
+            (earth_pos_y_future - earth_pos_y) / c,
+            (earth_pos_z_future - earth_pos_z) / c
+    };
 
-        // Correct for aberration
-        *x = earth_pos_x + (beta * u1[0] + f2 * u1_mag * V[0]) / (1 + f1);
-        *y = earth_pos_y + (beta * u1[1] + f2 * u1_mag * V[1]) / (1 + f1);
-        *z = earth_pos_z + (beta * u1[2] + f2 * u1_mag * V[2]) / (1 + f1);
-    }
+    // Correct the positions of the object and the Sun for aberration
+    const double pos_earth[3] = {earth_pos_x, earth_pos_y, earth_pos_z};
+    const double pos_sun[3] = {sun_pos_x, sun_pos_y, sun_pos_z};
+    const double pos_object[3] = {*x, *y, *z};
+    double pos_sun_apparent[3], pos_object_apparent[3] = {*x, *y, *z};
+    correct_for_aberration(pos_sun, pos_earth, earth_velocity, pos_sun_apparent);
+    if (!is_earth) correct_for_aberration(pos_object, pos_earth, earth_velocity, pos_object_apparent);
+
+    *x = pos_object_apparent[0];
+    *y = pos_object_apparent[1];
+    *z = pos_object_apparent[2];
 
     // Populate other quantities, like the brightness, RA and Dec of the object, based on its XYZ position
-    magnitudeEstimate(bodyId, *x, *y, *z, earth_pos_x, earth_pos_y, earth_pos_z, sun_pos_x, sun_pos_y, sun_pos_z, ra,
+    magnitudeEstimate(bodyId, pos_object, pos_object_apparent, pos_earth, pos_sun, pos_sun_apparent, ra,
                       dec, mag, phase, angSize, phySize,
                       albedo, sunDist, earthDist, sunAngDist, theta_eso, eclipticLongitude, eclipticLatitude,
                       eclipticDistance, ra_dec_epoch, jd,
@@ -2159,6 +2369,17 @@ void orbitalElements_shutdown() {
     planet_database.ready = 0;
     asteroid_database.ready = 0;
     comet_database.ready = 0;
+}
+
+//! orbitalElements_bodyIdFromNumber - Convert the number of an asteroid or comet into an integer bodyId
+//! @param [in] number - The number of the asteroid or comet
+//! @param [in] offset - The bodyId of object number zero
+//! @param [in] max_objects - The maximum number of objects of this type
+//! @return - The bodyId, or -1 if <number> is not a whole number within the allowed range
+
+static int orbitalElements_bodyIdFromNumber(const double number, const int offset, const int max_objects) {
+    if (!((number >= 0) && (number < max_objects)) || (number != floor(number))) return -1;
+    return offset + (int) number;
 }
 
 //! orbitalElements_searchBodyIdByObjectName - Search for an object's integer bodyId from its name
@@ -2199,11 +2420,11 @@ int orbitalElements_searchBodyIdByObjectName(const char *name_in) {
         return 10;
     if (((name[0] == 'a') || (name[0] == 'A')) && valid_float(name + 1, NULL)) {
         // Asteroid, e.g. A1
-        return ASTEROIDS_OFFSET + (int) get_float(name + 1, NULL);
+        return orbitalElements_bodyIdFromNumber(get_float(name + 1, NULL), ASTEROIDS_OFFSET, MAX_ASTEROIDS);
     }
     if (((name[0] == 'c') || (name[0] == 'C')) && valid_float(name + 1, NULL)) {
-        // Comet, e.g. C1 (first in datafile)
-        return COMETS_OFFSET + (int) get_float(name + 1, NULL);
+        // Comet, e.g. C0 (first in datafile)
+        return orbitalElements_bodyIdFromNumber(get_float(name + 1, NULL), COMETS_OFFSET, MAX_COMETS);
     }
 
     // Search for comets with matching names

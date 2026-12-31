@@ -1,7 +1,7 @@
 // lineDraw.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -25,9 +25,9 @@
 
 #include <gsl/gsl_math.h>
 
-#include "listTools/ltList.h"
-#include "listTools/ltMemory.h"
 
+#include "mathsTools/projection.h"
+#include "mathsTools/sphericalTrig.h"
 #include "settings/chart_config.h"
 
 #include "vectorGraphics/lineDraw.h"
@@ -39,14 +39,10 @@
 //! \param [in] x - The position along the axis where this label should be placed
 //! \param [in] label - The new label to place on this axis
 
-static void list_add_tick(list *l, double x, const char *label) {
-    void *buff;
+static void list_add_tick(axis_tick_list *l, const double x, const char *label) {
     if (l == NULL) return;
     if (label == NULL) return;
-    buff = lt_malloc(FNAME_LENGTH);
-    memcpy(buff, &x, sizeof(double));
-    strcpy(buff + sizeof(double), label);
-    listAppendPtr(l, buff, FNAME_LENGTH, 0, DATATYPE_VOID);
+    axis_tick_list_append(l, x, label);
 }
 
 //! truncate_at_axis - Take a line segment which passes outside the boundary of the star chart, and truncate it at the
@@ -72,7 +68,8 @@ static void list_add_tick(list *l, double x, const char *label) {
 
 void truncate_at_axis(double *xout, double *yout, const double x0, const double y0, const double x1, const double y1,
                       const double xmin, const double xmax, const double ymin, const double ymax, char *label,
-                      list *xlabels, list *x2labels, list *ylabels, list *y2labels) {
+                      axis_tick_list *xlabels, axis_tick_list *x2labels, axis_tick_list *ylabels,
+                      axis_tick_list *y2labels) {
     double x, y;
 
     // Snap points which are very close to the edges to the edges, to ensure they create ticks
@@ -149,7 +146,8 @@ void truncate_at_axis(double *xout, double *yout, const double x0, const double 
 //! \param [in] ylabels - The list of labels to place on the left edge of the chart
 //! \param [in] y2labels - The list of labels to place on the right edge of the chart
 
-void ld_init(line_drawer *self, chart_config *s, list *xlabels, list *x2labels, list *ylabels, list *y2labels) {
+void ld_init(line_drawer *self, chart_config *s, axis_tick_list *xlabels, axis_tick_list *x2labels,
+             axis_tick_list *ylabels, axis_tick_list *y2labels) {
     self->label = NULL;
     self->label_on_x = 1;
     self->label_on_y = 1;
@@ -168,6 +166,7 @@ void ld_init(line_drawer *self, chart_config *s, list *xlabels, list *x2labels, 
     self->xold = GSL_NAN;
     self->yold = GSL_NAN;
     self->label_exclusion_page = NULL;
+    self->label_exclusion_weight = 0;
     self->x_path_end = GSL_NAN;
     self->y_path_end = GSL_NAN;
     ld_pen_up(self, GSL_NAN, GSL_NAN, NULL, 1);
@@ -190,9 +189,13 @@ void ld_label(line_drawer *self, char *l, int label_on_x, int label_on_y) {
 //! labels avoid them
 //! \param [in|out] self - The <line_drawer> structure used to hold data about this line drawing module instance.
 //! \param [in] page - The page whose label collision map lines should be added to, or NULL to stop adding them
+//! \param [in] weight - The cost of a label being struck through by these lines, relative to overlapping a star or
+//! another label. A label which is crossed from top to bottom by a line incurs this cost once; a label which a line
+//! runs along incurs it in proportion to the length of line within the label.
 
-void ld_label_exclusion(line_drawer *self, cairo_page *page) {
+void ld_label_exclusion(line_drawer *self, cairo_page *page, const double weight) {
     self->label_exclusion_page = page;
+    self->label_exclusion_weight = weight;
 }
 
 //! ld_path_to - Internal function to extend the current path to a point, adding the new line segment to the label
@@ -212,7 +215,8 @@ static void ld_path_to(line_drawer *self, const double x, const double y) {
 
     // Record the line segment we have just drawn, so that labels avoid it
     if ((self->label_exclusion_page != NULL) && gsl_finite(self->x_path_end) && gsl_finite(self->y_path_end)) {
-        chart_add_label_exclusion_line(self->label_exclusion_page, self->x_path_end, self->y_path_end, x, y);
+        chart_add_label_exclusion_line(self->label_exclusion_page, self->x_path_end, self->y_path_end, x, y,
+                                       self->label_exclusion_weight);
     }
     self->x_path_end = x;
     self->y_path_end = y;
@@ -319,6 +323,60 @@ void ld_point(line_drawer *self, const double x, const double y, const char *nam
     }
 }
 
+//! ld_plot_crossing_line - Draw a line segment whose ends both lie outside the plot area, if part of it crosses the
+//! plot area.
+//! \param [in|out] self - Line drawer structure
+//! \param [in] x0 - The x position of the start of the line segment
+//! \param [in] y0 - The y position of the start of the line segment
+//! \param [in] x1 - The x position of the end of the line segment
+//! \param [in] y1 - The y position of the end of the line segment
+
+static void ld_plot_crossing_line(line_drawer *self, const double x0, const double y0,
+                                  const double x1, const double y1) {
+    if ((!gsl_finite(x0)) || (!gsl_finite(y0)) || (!gsl_finite(x1)) || (!gsl_finite(y1))) return;
+
+    // For each edge of the plot area, <q> is the distance of the start of the line inside that edge, and <p> is the
+    // rate at which the line moves outwards across it
+    const double p[4] = {x0 - x1, x1 - x0, y0 - y1, y1 - y0};
+    const double q[4] = {x0 - self->xmin, self->xmax - x0, y0 - self->ymin, self->ymax - y0};
+
+    // The range of the parameter t along the line (0 at the start; 1 at the end) which lies inside the plot area
+    double t0 = 0, t1 = 1;
+
+    for (int i = 0; i < 4; i++) {
+        if (p[i] == 0) {
+            // Line runs parallel to this edge; reject it if it lies outside
+            if (q[i] <= 0) return;
+        } else if (p[i] < 0) {
+            t0 = gsl_max(t0, q[i] / p[i]);
+        } else {
+            t1 = gsl_min(t1, q[i] / p[i]);
+        }
+    }
+
+    // Line does not cross the plot area
+    if (t0 >= t1) return;
+
+    // Some projections (e.g. stereographic) show points on the far side of the sky a very long way off the edge of the
+    // chart. Two such points may be neighbours on the sky, and yet be projected off opposite edges of the chart. The
+    // path between them does not cross the chart, so check that the line we are about to draw passes between the two
+    // points on the sky, and does not take a long detour via the area shown on the chart.
+    double ra0, dec0, ra1, dec1, ra_mid, dec_mid;
+    const double t_mid = (t0 + t1) / 2;
+    inv_plane_project(&ra0, &dec0, epoch_j2000, self->s, x0, y0);
+    inv_plane_project(&ra1, &dec1, epoch_j2000, self->s, x1, y1);
+    inv_plane_project(&ra_mid, &dec_mid, epoch_j2000, self->s, x0 + t_mid * (x1 - x0), y0 + t_mid * (y1 - y0));
+    const double direct_distance = angDist_RADec(ra0, dec0, ra1, dec1);
+    const double distance_via_chart = (angDist_RADec(ra0, dec0, ra_mid, dec_mid) +
+                                       angDist_RADec(ra_mid, dec_mid, ra1, dec1));
+    if (!(distance_via_chart <= 1.5 * direct_distance)) return;
+
+    // Draw the part of the line which lies inside the plot area
+    ld_path_to(self, x0 + t0 * (x1 - x0), y0 + t0 * (y1 - y0));
+    ld_path_to(self, x0 + t1 * (x1 - x0), y0 + t1 * (y1 - y0));
+    self->penup = 0;
+}
+
 //! ld_point_plot - Internal function to add a point to a line
 //! \param [in|out] self - The <line_drawer> structure used to hold data about this line drawing module instance.
 //! \param [in] x - The x coordinate (plot coordinates) of the point to move to
@@ -351,6 +409,9 @@ void ld_point_plot(line_drawer *self, double x, double y, const char *name) {
                              self->label_on_y ? self->y2labels : NULL);
 
             ld_path_to(self, xo, yo);
+        } else {
+            // Both this point and the previous one are outside the plot area, but the line between them may cross it
+            ld_plot_crossing_line(self, self->xold, self->yold, x, y);
         }
         ld_pen_up(self, GSL_NAN, GSL_NAN, NULL, 0);
     }

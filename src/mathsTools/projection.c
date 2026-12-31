@@ -1,7 +1,7 @@
 // projection.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #define PROJECTION_C 1
@@ -42,13 +42,13 @@ const double epoch_j2000 = 2451545.0;
 //! \param [out] b_out - Galactic latitude (radians)
 
 void galactic_project(const double ra_j2000, const double dec_j2000, double *l_out, double *b_out) {
-    const double l_cp = 123.932 * M_PI / 180; // radians
+    const double l_cp = 122.93192 * M_PI / 180; // Galactic longitude of the north celestial pole (J2000); radians
     const double ra_gp = 192.85948 * M_PI / 180; // radians
     const double dec_gp = 27.12825 * M_PI / 180; // radians
 
     // See pp30-31 of Binney & Merrifield
-    double b = asin(sin(dec_j2000) * sin(dec_gp) +
-                    cos(dec_gp) * cos(dec_j2000) * cos(ra_j2000 - ra_gp));
+    double b = safe_asin(sin(dec_j2000) * sin(dec_gp) +
+                         cos(dec_gp) * cos(dec_j2000) * cos(ra_j2000 - ra_gp));
     const double l_sin = cos(dec_j2000) * sin(ra_j2000 - ra_gp) / cos(b);
     const double l_cos = (cos(dec_gp) * sin(dec_j2000) - sin(dec_gp) * cos(dec_j2000) * cos(ra_j2000 - ra_gp)) / cos(b);
     double l = l_cp - atan2(l_sin, l_cos);
@@ -71,12 +71,12 @@ void galactic_project(const double ra_j2000, const double dec_j2000, double *l_o
 //! \param [in] b - Galactic latitude to convert (radians)
 
 void inv_galactic_project(double *ra_j2000_out, double *dec_j2000_out, const double l, const double b) {
-    const double l_cp = 123.932 * M_PI / 180; // radians
+    const double l_cp = 122.93192 * M_PI / 180; // Galactic longitude of the north celestial pole (J2000); radians
     const double ra_gp = 192.85948 * M_PI / 180; // radians
     const double dec_gp = 27.12825 * M_PI / 180; // radians
 
     // See pp30-31 of Binney & Merrifield
-    const double decl_j2000 = asin(
+    const double decl_j2000 = safe_asin(
         sin(b) * sin(dec_gp) + cos(dec_gp) * cos(b) * cos(l_cp - l));
     const double rsin = cos(b) * sin(l_cp - l) / cos(decl_j2000);
     const double rcos = (cos(dec_gp) * sin(b) - sin(dec_gp) * cos(b) * cos(l_cp - l)) / cos(decl_j2000);
@@ -120,7 +120,7 @@ void alt_az(const double ra_epoch, const double dec_epoch,
         xyz2[1] * sin(t) + xyz2[2] * cos(t)
     };
 
-    *alt = -asin(xyz3[1]);
+    *alt = -safe_asin(xyz3[1]);
     *az = atan2(xyz3[0], -xyz3[2]);
 }
 
@@ -159,7 +159,7 @@ void inv_alt_az(const double alt, const double az,
         -xyz2[0] * sin(st) + xyz2[2] * cos(st)
     };
 
-    const double dec = -asin(xyz[1]);
+    const double dec = -safe_asin(xyz[1]);
     double ra = atan2(xyz[0], xyz[2]);
 
     while (ra < 0) ra += 2 * M_PI;
@@ -533,7 +533,7 @@ void inv_plane_project_multilatitude(double *ra, double *dec, const double ra_de
     double a[3];
     rotate_xz(a, a_local, -y_plane);
 
-    const double dec0 = asin(a_sign * a[2]); // Radians; epoch of <s->ra_dec_epoch>
+    const double dec0 = safe_asin(a_sign * a[2]); // Radians; epoch of <s->ra_dec_epoch>
     const double lng = atan2(a_sign * a[1], a_sign * a[0]);
 
     // Fetch sidereal time at epoch
@@ -584,7 +584,7 @@ void inv_plane_project_spherical(double *ra, double *dec, const double ra_dec_ou
 
     // Radians; epoch of <s->ra_dec_epoch>
     const double ra_show = atan2(a[1], a[0]);
-    const double dec_show = asin(a[2]);
+    const double dec_show = safe_asin(a[2]);
 
     // Convert (RA, Dec) to the requested epoch
     ra_dec_switch_epoch(s->ra_dec_epoch, ra_dec_output_epoch, ra_show, dec_show, ra, dec);
@@ -612,5 +612,5 @@ void inv_plane_project(double *ra, double *dec, const double ra_dec_output_epoch
 
     // Ensure that output RA is within the allowed range of 0 - 2pi
     while ((*ra) < 0) (*ra) += 2 * M_PI;
-    while ((*ra) > 2 * M_PI) (*ra) -= 2 * M_PI;
+    while ((*ra) >= 2 * M_PI) (*ra) -= 2 * M_PI;
 }

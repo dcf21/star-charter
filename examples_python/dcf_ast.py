@@ -84,16 +84,18 @@ def inv_julian_day(jd: float) -> Tuple[int, int, int, int, int, float]:
 
     # Number of whole Julian days. b = Number of centuries since the Council of Nicaea.
     # c = Julian Day number as if century leap years happened.
-    a: int = int(jd + 0.5)
+    # Use floor() rather than int() throughout, since int() rounds negative numbers towards zero, which gives wrong
+    # dates before JD 0 (4713 BC)
+    a: int = floor(jd + 0.5)
     if a < 2361222.0:  # Thu 1752 Sep 14 12:00:00
-        c: int = int(a + 1524)  # Julian calendar
+        c: int = a + 1524  # Julian calendar
     else:
-        b: int = int((a - 1867216.25) / 36524.25)
-        c: int = int(a + b - (b // 4) + 1525)  # Gregorian calendar
-    d: int = int((c - 122.1) / 365.25)  # Number of 365.25 periods, starting the year at the end of February
-    e_: int = int(365 * d + d // 4)  # Number of days accounted for by these
-    f: int = int((c - e_) / 30.6001)  # Number of 30.6001 days periods (a.k.a. months) in remainder
-    day: int = int(floor(c - e_ - int(30.6001 * f)))
+        b: int = floor((a - 1867216.25) / 36524.25)
+        c: int = a + b - (b // 4) + 1525  # Gregorian calendar
+    d: int = floor((c - 122.1) / 365.25)  # Number of 365.25 periods, starting the year at the end of February
+    e_: int = 365 * d + d // 4  # Number of days accounted for by these
+    f: int = floor((c - e_) / 30.6001)  # Number of 30.6001 days periods (a.k.a. months) in remainder
+    day: int = c - e_ - floor(30.6001 * f)
     month: int = int(floor(f - 1 - 12 * (f >= 14)))
     year: int = int(floor(d - 4715 - int(month >= 3)))
     return year, month, day, hour, minute, sec
@@ -178,7 +180,7 @@ def galactic_project(ra: float, dec: float) -> Tuple[float, float]:
     ra *= pi / 12
     dec *= pi / 180
 
-    l_cp: float = 123.932 * pi / 180
+    l_cp: float = 122.93192 * pi / 180  # Galactic longitude of the north celestial pole (J2000)
     ra_gp: float = 192.85948 * pi / 180
     dec_gp: float = 27.12825 * pi / 180
 
@@ -216,7 +218,7 @@ def galactic_inv_project(l: float, b: float) -> Tuple[float, float]:
     l *= pi / 180
     b *= pi / 180
 
-    l_cp: float = 123.932 * pi / 180
+    l_cp: float = 122.93192 * pi / 180  # Galactic longitude of the north celestial pole (J2000)
     ra_gp: float = 192.85948 * pi / 180
     dec_gp: float = 27.12825 * pi / 180
 

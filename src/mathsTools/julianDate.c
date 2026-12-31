@@ -1,7 +1,7 @@
 // julianDate.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -165,7 +165,8 @@ double julian_day(int year, int month, const int day, const int hour, const int 
     }
 
     // Julian calendar
-    if (required_date <= last_julian) { b = -2 + ((year + 4716) / 4) - 1179; }
+    // Use floor(), since integer division would round the wrong way in years before 4716 BC
+    if (required_date <= last_julian) { b = -2 + (int) floor((year + 4716) / 4.) - 1179; }
 
     // Gregorian calendar
     else if (required_date >= first_gregorian) { b = (year / 400) - (year / 100) + (year / 4); } else {
@@ -216,7 +217,12 @@ void inv_julian_day(const double jd, int *year, int *month, int *day, int *hour,
     // a = Number of whole Julian days.
     // b = Number of centuries since the Council of Nicaea.
     // c = Julian Day number as if century leap years happened.
-    const long a = (long) (jd + 0.5);
+    long a = (long) floor(jd + 0.5);
+
+    // The integer arithmetic below only works for positive numbers of days. For earlier dates, move forward by a whole
+    // number of four-year cycles of the Julian calendar, each lasting 1461 days.
+    const long cycles = (a < 0) ? (1 - a / 1461) : 0;
+    a += cycles * 1461;
 
     // Julian calendar
     if (a < (long) switch_over_jd()) {
@@ -234,7 +240,7 @@ void inv_julian_day(const double jd, int *year, int *month, int *day, int *hour,
     const long f = (c - e) / 30.6001; // Number of 30.6001 days periods (a.k.a. months) in remainder
     if (day != NULL) *day = (int) floor(c - e - (int) (30.6001 * f));
     *month = (int) floor(f - 1 - 12 * (f >= 14));
-    if (year != NULL) *year = (int) floor(d - 4715 - (*month >= 3));
+    if (year != NULL) *year = (int) floor(d - 4715 - (*month >= 3) - 4 * cycles);
 }
 
 //! unix_from_jd - Convert a Julian date into a unix time.

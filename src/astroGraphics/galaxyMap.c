@@ -1,7 +1,7 @@
 // galaxyMap.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -29,7 +29,6 @@
 
 #include <gsl/gsl_math.h>
 
-#include "listTools/ltMemory.h"
 
 #include "astroGraphics/galaxyMap.h"
 #include "coreUtils/asciiDouble.h"
@@ -58,14 +57,65 @@ void read_galaxy_map(const chart_config *s) {
     if (in == NULL) stch_fatal(__FILE__, __LINE__, "Could not open galaxy map data file");
     dcf_fread((void *) &map_h_size, sizeof(int), 1, in, s->galaxy_map_filename, __FILE__, __LINE__);
     dcf_fread((void *) &map_v_size, sizeof(int), 1, in, s->galaxy_map_filename, __FILE__, __LINE__);
-    galaxy_data = (unsigned char *) lt_malloc(map_h_size * map_v_size);
+    // The map is kept for the lifetime of the program, and reused by every chart we draw. It is freed by
+    // <galaxy_map_shutdown>.
+    galaxy_data = (unsigned char *) malloc(map_h_size * map_v_size);
     if (galaxy_data == NULL) stch_fatal(__FILE__, __LINE__, "Malloc fail");
     dcf_fread((void *) galaxy_data, sizeof(char), map_h_size * map_v_size, in, s->galaxy_map_filename,
               __FILE__, __LINE__);
     fclose(in);
 }
 
-//! plot_galaxy_map - Render a shaded map of the Milky Way into the background of this star chart
+//! galaxy_map_shutdown - Free the map of the Milky Way, if it has been read from disk
+
+void galaxy_map_shutdown() {
+    free(galaxy_data);
+    galaxy_data = NULL;
+}
+
+//! premultiply - Convert a colour into premultiplied-alpha form, as used by Cairo's ARGB32 pixel format.
+//! Blending colours in premultiplied form means that a partially-transparent sky, composited over any flat
+//! background, looks the same as if the blending had been done with opaque colours over that background.
+//! \param [in] c - The colour to convert, with straight (non-premultiplied) alpha.
+//! \return - The colour with its RGB components multiplied by its alpha.
+
+static colour premultiply(const colour c) {
+    return (colour){c.red * c.alpha, c.grn * c.alpha, c.blu * c.alpha, c.alpha};
+}
+
+//! mix_colours - Return the weighted sum of two premultiplied colours, including their alpha components.
+//! \param [in] a - The first colour
+//! \param [in] w_a - The weight of the first colour
+//! \param [in] b - The second colour
+//! \param [in] w_b - The weight of the second colour
+//! \return - The weighted sum <a * w_a + b * w_b>
+
+static colour mix_colours(const colour a, const double w_a, const colour b, const double w_b) {
+    return (colour){
+        a.red * w_a + b.red * w_b,
+        a.grn * w_a + b.grn * w_b,
+        a.blu * w_a + b.blu * w_b,
+        a.alpha * w_a + b.alpha * w_b
+    };
+}
+
+//! max_colours - Return the component-wise maximum of two premultiplied colours, including their alpha components.
+//! \param [in] a - The first colour
+//! \param [in] b - The second colour
+//! \return - The component-wise maximum of <a> and <b>
+
+static colour max_colours(const colour a, const colour b) {
+    return (colour){
+        gsl_max(a.red, b.red),
+        gsl_max(a.grn, b.grn),
+        gsl_max(a.blu, b.blu),
+        gsl_max(a.alpha, b.alpha)
+    };
+}
+
+//! plot_galaxy_map - Render a shaded map of the Milky Way into the background of this star chart. The alpha
+//! components of the colours <galaxy_col0>, <galaxy_col>, <twilight_horizon_col> and <twilight_zenith_col> are
+//! honoured, so that a transparent sky can be produced, to be placed over a flat background colour.
 //! \param [in] s - A <chart_config> structure defining the properties of the star chart to be drawn.
 
 void plot_galaxy_map(const chart_config *s) {
@@ -85,6 +135,13 @@ void plot_galaxy_map(const chart_config *s) {
     double ra_sun, dec_sun; // hours / degrees; epoch J2000.0
     sun_pos_approx(s->julian_date_tt, &ra_sun, &dec_sun);
 
+    // All colour blending is done in premultiplied-alpha form
+    const colour galaxy_col0 = premultiply(s->galaxy_col0);
+    const colour galaxy_col = premultiply(s->galaxy_col);
+    const colour twilight_horizon_col = premultiply(s->twilight_horizon_col);
+    const colour twilight_zenith_col = premultiply(s->twilight_zenith_col);
+    const colour opaque_white = {1, 1, 1, 1};
+
     // Render galaxy map into pixel array
 #pragma omp parallel for shared(pixel_data, ra_sun, dec_sun) private(j)
     for (j = 0; j < height; j++) {
@@ -96,7 +153,7 @@ void plot_galaxy_map(const chart_config *s) {
             inv_plane_project(&ra_j2000, &dec_j2000, epoch_j2000, s, x, y);
 
             // Work out base colour to use for this pixel
-            colour colour_base = s->galaxy_col0;
+            colour colour_base = galaxy_col0;
 
             // Project point onto galaxy map
             const int x_map = (int) (ra_j2000 / (2 * M_PI) * map_h_size);
@@ -128,14 +185,10 @@ void plot_galaxy_map(const chart_config *s) {
                     const double w1 = pow(alt_normalised, 0.5);
                     const double w2 = 1 - w1;
 
-                    colour_base.red = s->twilight_horizon_col.red * w2 + s->twilight_zenith_col.red * w1;
-                    colour_base.grn = s->twilight_horizon_col.grn * w2 + s->twilight_zenith_col.grn * w1;
-                    colour_base.blu = s->twilight_horizon_col.blu * w2 + s->twilight_zenith_col.blu * w1;
+                    colour_base = mix_colours(twilight_horizon_col, w2, twilight_zenith_col, w1);
                 } else {
-                    // Below the horizon, shade everything white
-                    colour_base.red = 1;
-                    colour_base.grn = 1;
-                    colour_base.blu = 1;
+                    // Below the horizon, shade everything opaque white
+                    colour_base = opaque_white;
                 }
             }
 
@@ -149,12 +202,8 @@ void plot_galaxy_map(const chart_config *s) {
                 const double w1 = pow(ang_normalised, 0.5);
                 const double w2 = 1 - w1;
 
-                colour_base.red = gsl_max(colour_base.red,
-                                          s->twilight_horizon_col.red * w2 + s->twilight_zenith_col.red * w1);
-                colour_base.grn = gsl_max(colour_base.grn,
-                                          s->twilight_horizon_col.grn * w2 + s->twilight_zenith_col.grn * w1);
-                colour_base.blu = gsl_max(colour_base.blu,
-                                          s->twilight_horizon_col.blu * w2 + s->twilight_zenith_col.blu * w1);
+                colour_base = max_colours(colour_base,
+                                          mix_colours(twilight_horizon_col, w2, twilight_zenith_col, w1));
             }
 
             // If we're shading the region of sky that is not observable, mix this into the base colour
@@ -196,12 +245,8 @@ void plot_galaxy_map(const chart_config *s) {
                 const double w1 = pow(best_alt_normalised, 0.5);
                 const double w2 = 1 - w1;
 
-                colour_base.red = gsl_max(colour_base.red,
-                                          s->twilight_horizon_col.red * w2 + s->twilight_zenith_col.red * w1);
-                colour_base.grn = gsl_max(colour_base.grn,
-                                          s->twilight_horizon_col.grn * w2 + s->twilight_zenith_col.grn * w1);
-                colour_base.blu = gsl_max(colour_base.blu,
-                                          s->twilight_horizon_col.blu * w2 + s->twilight_zenith_col.blu * w1);
+                colour_base = max_colours(colour_base,
+                                          mix_colours(twilight_horizon_col, w2, twilight_zenith_col, w1));
             }
 
             // Project point onto galaxy map
@@ -216,24 +261,24 @@ void plot_galaxy_map(const chart_config *s) {
                 const double w2 = 1 - w1;
 
                 // Compute final colour
-                colour_final.red = colour_base.red * w2 + s->galaxy_col.red * w1;
-                colour_final.grn = colour_base.grn * w2 + s->galaxy_col.grn * w1;
-                colour_final.blu = colour_base.blu * w2 + s->galaxy_col.blu * w1;
+                colour_final = mix_colours(colour_base, w2, galaxy_col, w1);
 
                 // If we're shading twilight, then mixing must be additive; galaxy cannot be darker than twilight
                 if (s->shade_twilight) {
-                    colour_final.red = gsl_max(colour_base.red, colour_final.red);
-                    colour_final.grn = gsl_max(colour_base.grn, colour_final.grn);
-                    colour_final.blu = gsl_max(colour_base.blu, colour_final.blu);
+                    colour_final = max_colours(colour_base, colour_final);
                 }
             }
 
-            // Cairo's ARGB32 pixel format stores pixels as 32-bit ints, with alpha in most significant byte.
+            // Cairo's ARGB32 pixel format stores premultiplied-alpha pixels as 32-bit ints, with alpha in most
+            // significant byte. Alpha is rounded (not truncated) so that opaque colours, whose blended alpha may
+            // differ from 1 by rounding error, remain fully opaque. Since the premultiplied RGB components never
+            // exceed alpha, truncating them always gives valid premultiplied pixel values.
+            const double alpha_final = gsl_max(0, gsl_min(1, colour_final.alpha));
             *(uint32_t *) (pixel_data + j * stride + 4 * i) =
                     (uint32_t) (255 * colour_final.blu) + // blue
                     ((uint32_t) (255 * colour_final.grn) << (unsigned) 8) + // green
                     ((uint32_t) (255 * colour_final.red) << (unsigned) 16) + // red
-                    ((uint32_t) 255 << (unsigned) 24); // alpha
+                    ((uint32_t) (255 * alpha_final + 0.5) << (unsigned) 24); // alpha
         }
     }
 
@@ -261,5 +306,6 @@ void plot_galaxy_map(const chart_config *s) {
 
     // Destroy surface we created
     cairo_surface_finish(surface);
+    cairo_surface_destroy(surface);
     free(pixel_data);
 }

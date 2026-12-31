@@ -20,7 +20,7 @@ from do_animation_ra_dec_grid_j2000 import AnimationBuilderJ2000
 
 
 class AnimationBuilderMiddayMeridian(AnimationBuilderJ2000):
-    def __init__(self):
+    def __init__(self) -> None:
         """
         Configure animation settings.
         """
@@ -33,6 +33,9 @@ class AnimationBuilderMiddayMeridian(AnimationBuilderJ2000):
             "solar_system_ids": "sun",
             "solar_system_labels": "Sun",
             "solar_system_col": "1,0,1",
+            "solar_system_label_size": 1.5,
+            "solar_system_label_bold": 1,
+            "must_show_all_ephemeris_labels": 1,  # Always show the Sun's label, even if it collides
             "time_standard": "tt"
         }
 

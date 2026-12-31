@@ -1,7 +1,7 @@
 // settings.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -108,9 +108,16 @@ void default_config(chart_config *i) {
     i->solar_system_show_moon_phase = 1;
     i->solar_system_sun_actual_size = 0;
     i->solar_system_sun_actual_size_scaling = 1.;
+    i->solar_system_label_bold = 0;
+    i->solar_system_label_size = 1;
     i->solar_system_sun_col = (colour){1, 1, 0, 1};
     i->solar_system_moon_earthshine_intensity = 0.12;
     i->solar_system_moon_colour = (colour){1, 1, 0.8, 1};
+    i->solar_system_moon_earth_shadow = 0;
+    i->solar_system_moon_umbra_colour = (colour){0.55, 0.22, 0.10, 1};
+    i->solar_system_moon_penumbra_darkness = 0.6;
+    i->solar_system_earth_shadow_outline = 0;
+    i->solar_system_earth_shadow_outline_col = (colour){0.9, 0.4, 0.3, 1};
     i->solar_system_topocentric_correction = 0;
     i->shade_twilight = 0;
     i->shade_near_sun = 0;
@@ -119,6 +126,7 @@ void default_config(chart_config *i) {
     i->twilight_horizon_col = (colour){0.506, 0.765, 0.929, 1};
     i->font_size = 1.0;
     i->axis_ticks_value_only = 1;
+    i->axis_tick_labels = 1;
     i->show_grid_lines = 1;
     i->grid_line_density = 1;
     i->x_label_slant = 0;
@@ -132,7 +140,7 @@ void default_config(chart_config *i) {
     i->plot_stars = 1;
     i->messier_only = 0;
     i->plot_dso = 1;
-    i->zodiacal_only = 0;
+    i->zodiacal_only = SW_ZODIACAL_ALL;
     i->star_names = 1;
     i->star_catalogue_numbers = 0;
     i->star_catalogue = SW_CAT_HIP;
@@ -140,6 +148,8 @@ void default_config(chart_config *i) {
     i->star_flamsteed_labels = 0;
     i->star_variable_labels = 0;
     i->star_allow_multiple_labels = 0;
+    i->star_label_bold = 0;
+    i->star_label_size = 1;
     i->star_mag_labels = SW_MAG_LABEL_OFF;
     i->star_label_mag_min = 9999;
     i->star_clip_outline = 0;
@@ -172,6 +182,7 @@ void default_config(chart_config *i) {
     i->scale_bars_custom_count = 0;
     i->scale_bars_final_count = 0;
     i->scale_bar_colour = (colour){0, 0, 0, 1};
+    i->scale_bar_label_size = 1;
     i->ephemeris_autoscale = 0;
     i->ephemeris_coords = SW_COORDS_EPHEMERIS_RADEC;
     i->ephemeris_resolution = 0.5;
@@ -184,6 +195,7 @@ void default_config(chart_config *i) {
     i->mag_alpha = 1.1727932;
     i->mag_size_norm = 1.0;
     i->mag_size_maximum_permitted = 1e4; // effectively no limit
+    i->multiple_star_resolution = 1.0; // mm
     i->maximum_star_count = 1693;
     i->minimum_star_count = 0;
     i->maximum_star_label_count = 1000;
@@ -232,8 +244,10 @@ void default_config(chart_config *i) {
     i->dso_symbol_key = 1;
     i->cardinals = 1;
     i->label_font_size_scaling = 1;
+    i->label_shadow = 1;
     i->output_multiple_pages = 0;
     strcpy(i->constellation_highlight, "---");
+    i->label_constellation_highlight_only = 0;
     strcpy(i->dso_catalogue_file, SRCDIR "../data_generated/deep_sky_merged_catalogue/ngc_merged.txt");
     strcpy(i->galaxy_map_filename, SRCDIR "../data_generated/milky_way_map/galaxymap.dat");
     strcpy(i->photo_filename, "");

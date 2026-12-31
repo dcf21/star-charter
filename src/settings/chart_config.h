@@ -1,7 +1,7 @@
 // settings.h
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #ifndef SETTINGS_H
@@ -48,6 +48,11 @@
 // Options for the time standard to use
 #define SW_TIME_STANDARD_UTC 1
 #define SW_TIME_STANDARD_TT  2
+
+// Options for <zodiacal_only>
+#define SW_ZODIACAL_ALL                0 // Show all constellations
+#define SW_ZODIACAL_INCLUDE_OPHIUCHUS  1 // Show only the zodiacal constellations, counting Ophiuchus as one of them
+#define SW_ZODIACAL_EXCLUDE_OPHIUCHUS  2 // Show only the 12 traditional zodiacal constellations, without Ophiuchus
 
 // Options for output image formats
 #define SW_FORMAT_SVG 1
@@ -236,7 +241,8 @@ typedef struct chart_config {
     double horizon_longitude;
 
     //! Julian date for which to show local horizon, with which to measure alt/az, and for which to show the positions
-    //! of solar system bodies. This is either UTC or TT, depending on the value of <time_standard>. This value is
+    //! of solar system bodies. Stars are drawn at their positions on this date, taking account of their proper motions.
+    //! This is either UTC or TT, depending on the value of <time_standard>. This value is
     //! copied into the computed fields <julian_date_utc> and <julian_date_tt>.
     double julian_date;
 
@@ -263,7 +269,8 @@ typedef struct chart_config {
     //! Number of markers to use when drawing cardinal points on the horizon. Sensible values are 4, 8, 16.
     int horizon_cardinal_points_marker_count;
 
-    //! Boolean flag (0 or 1) indicating whether to elevate cardinal point markers to the bottom of the field of view if they fall off the bottom of the chart.
+    //! Boolean flag (0 or 1) indicating whether to elevate cardinal point markers to the bottom of the field of view if
+    //! they fall off the bottom of the chart.
     int horizon_cardinal_points_marker_elevate;
 
     //! Boolean indicating whether we show the positions of solar system bodies at `julian_date`
@@ -318,6 +325,27 @@ typedef struct chart_config {
     //! The colour to use to represent the illuminated portion of the Moon.
     colour solar_system_moon_colour;
 
+    //! Boolean flag (0 or 1) indicating whether to shade the parts of the Moon's disc which lie within the Earth's
+    //! umbra and penumbra, to depict lunar eclipses. Default: 0.
+    int solar_system_moon_earth_shadow;
+
+    //! The colour of the parts of the Moon's disc which lie within the Earth's umbra (when
+    //! <solar_system_moon_earth_shadow> is set). The colour is darkened towards the centre of the umbra.
+    colour solar_system_moon_umbra_colour;
+
+    //! The opacity of the darkening applied to the parts of the Moon's disc within the Earth's penumbra (when
+    //! <solar_system_moon_earth_shadow> is set), for points where the Sun is entirely hidden by the Earth. The darkening
+    //! is proportional to the fraction of the Sun's disc which is hidden. Default: 0.6.
+    double solar_system_moon_penumbra_darkness;
+
+    //! Boolean flag (0 or 1) indicating whether to draw the outlines of the Earth's umbra (solid line) and penumbra
+    //! (dashed line) around the Moon (when <solar_system_moon_earth_shadow> is set). The outlines are drawn on the same
+    //! scale as the Moon, which is scaled by <solar_system_sun_actual_size_scaling>. Default: 0.
+    int solar_system_earth_shadow_outline;
+
+    //! The colour to use for the outlines of the Earth's umbra and penumbra.
+    colour solar_system_earth_shadow_outline_col;
+
     //! When showing selected solar system bodies, the minimum size of the markers, which normally increase in size
     //! with brightness. Supplied in units of magnitude. Default: 999.
     double solar_system_minimum_size;
@@ -329,6 +357,14 @@ typedef struct chart_config {
     //! Scaling factor to apply to the actual size on the Sun and Moon when drawing them at actual size and phase.
     //! Default: 1.
     double solar_system_sun_actual_size_scaling;
+
+    //! Boolean (0 or 1) indicating whether we render the text labels next to solar system objects in bold.
+    //! Default: 0.
+    int solar_system_label_bold;
+
+    //! Relative font size to use for the text labels next to solar system objects. This is applied in addition to
+    //! <label_font_size_scaling>, which scales all labels. Default: 1.
+    double solar_system_label_size;
 
     //! The colour to use when drawing the Sun's actual size (when `solar_system_sun_actual size` is turned on).
     colour solar_system_sun_col;
@@ -343,7 +379,8 @@ typedef struct chart_config {
     //! Boolean flag indicating whether to shade the region of sky that is close to the Sun at `julian_date`.
     int shade_near_sun;
 
-    //! Boolean flag indicating whether to shade the region of sky that is not observable at any time of day at `julian_date`.
+    //! Boolean flag indicating whether to shade the region of sky that is not observable at any time of day at
+    //! `julian_date`.
     int shade_not_observable;
 
     //! The colour to use to shade twilight at the zenith
@@ -371,6 +408,9 @@ typedef struct chart_config {
     //! If true, axis labels appear as "5h" or "30 deg". If false, preceded by alpha= or delta=
     int axis_ticks_value_only;
 
+    //! Boolean indicating whether to write coordinate labels (e.g. "5h" or "30 deg") around the edges of the chart
+    int axis_tick_labels;
+
     //! Boolean indicating whether we draw a grid of RA/Dec lines in the background of the star chart
     int show_grid_lines;
 
@@ -393,6 +433,10 @@ typedef struct chart_config {
     //! Optionally select a constellation to highlight
     char constellation_highlight[8];
 
+    //! Boolean indicating whether we only write text labels next to stars and deep sky objects which lie within the
+    //! highlighted constellation. Constellation names are labelled as normal.
+    int label_constellation_highlight_only;
+
     //! The style to use when drawing stars. Options are: SW_STAR_STYLE_NORMAL (default) or
     //! SW_STAR_STYLE_ANCIENT (ornate stars inspired by Johann Bayer's 1603 star atlas, Uranometria).
     int star_style;
@@ -414,6 +458,12 @@ typedef struct chart_config {
 
     //! Boolean indicating whether we allow multiple labels next to a single star
     int star_allow_multiple_labels;
+
+    //! Boolean indicating whether we render the text labels next to stars in bold
+    int star_label_bold;
+
+    //! Relative font size to use for the text labels next to stars
+    double star_label_size;
 
     //! Select the star catalogue to use when showing the catalogue numbers of stars
     //! Either SW_CAT_HIP, SW_CAT_YBSC or SW_CAT_HD.
@@ -451,7 +501,8 @@ typedef struct chart_config {
     //! Boolean indicating whether we plot any deep sky objects
     int plot_dso;
 
-    //! Boolean indicating whether we plot only the zodiacal constellations
+    //! Select whether we plot only the zodiacal constellations: SW_ZODIACAL_ALL, SW_ZODIACAL_INCLUDE_OPHIUCHUS or
+    //! SW_ZODIACAL_EXCLUDE_OPHIUCHUS
     int zodiacal_only;
 
     //! A slant to apply to all labels on the horizontal axes
@@ -516,6 +567,10 @@ typedef struct chart_config {
 
     //! The maximum permitted radius of a star, mm. If this is exceeded, all stars are made smaller.
     double mag_size_maximum_permitted;
+
+    //! The smallest separation on the page (mm) at which the components of a multiple star are drawn as separate stars.
+    //! They are also kept together until they are further apart than the radius of the dot for the whole system.
+    double multiple_star_resolution;
 
     //! Only show deep sky objects down to this faintest magnitude
     double dso_mag_min;
@@ -584,7 +639,8 @@ typedef struct chart_config {
     //! size with brightness. Supplied in units of magnitude. Default: 3.0.
     double ephemeris_minimum_size;
 
-    //! Boolean indicating whether we must show all ephemeris text labels, even if they collide with other text
+    //! Boolean indicating whether we must show all ephemeris text labels, even if they collide with other text. This
+    //! also forces the display of the labels of the static solar system objects selected with <solar_system_ids>.
     int must_show_all_ephemeris_labels;
 
     //! The definitions of ephemerides to draw. Each definition should take the form of:
@@ -638,7 +694,12 @@ typedef struct chart_config {
     //! Colour to use for scale bars
     colour scale_bar_colour;
 
-    //! The target filename for the star chart. The file type (svg, png, eps or pdf) is inferred from the file extension.
+    //! Relative font size to use for the labels on scale bars. This is applied in addition to
+    //! <label_font_size_scaling>, which scales all labels. Default: 1.
+    double scale_bar_label_size;
+
+    //! The target filename for the star chart. The file type (svg, png, eps or pdf) is inferred from the file
+    //! extension.
     char output_filename[FNAME_LENGTH];
 
     //! The copyright string to write under the star chart
@@ -766,6 +827,10 @@ typedef struct chart_config {
 
     //! Scaling factor to be applied to the font size of all star and DSO labels
     double label_font_size_scaling;
+
+    //! Boolean indicating whether any label may have a dark shadow drawn behind it. If zero, no labels have shadows,
+    //! overriding <constellations_label_shadow>.
+    int label_shadow;
 
     //! List of meteor radiants to show and label
     char meteor_radiants[N_CUSTOM_LABELS_MAX][FNAME_LENGTH];
@@ -907,6 +972,9 @@ typedef struct chart_config {
     int output_multiple_pages;
 
     double canvas_width, canvas_height, canvas_offset_x, canvas_offset_y, dpi, pt, cm, mm, line_width_base;
+
+    //! Extra space (cm) left beneath the chart to hold coordinate labels on its bottom edge
+    double canvas_tick_gap;
     double wlin, x_min, x_max, y_min, y_max;
 
     //! Width of the right-hand column of the legend under the finder chart

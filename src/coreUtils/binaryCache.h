@@ -1,7 +1,7 @@
-// ltStringProc.h
-// 
+// binaryCache.h
+//
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,17 +16,18 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
-// list-based string processing functions
+#ifndef BINARY_CACHE_H
+#define BINARY_CACHE_H 1
 
-#ifndef LT_STRINGPROC_H
-#define LT_STRINGPROC_H 1
+int binary_cache_lock(const char *binary_filename);
 
-#include "ltList.h"
+void binary_cache_unlock(int lock_fd);
 
-list *strSplit(const char *in);
+void binary_cache_tmp_filename(const char *binary_filename, char *tmp_filename, int tmp_filename_length);
+
+int binary_cache_commit(const char *binary_filename);
 
 #endif
-

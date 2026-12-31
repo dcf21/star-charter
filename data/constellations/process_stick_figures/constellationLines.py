@@ -3,7 +3,7 @@
 # constellationLines.py
 #
 # -------------------------------------------------
-# Copyright 2015-2026 Dominic Ford
+# Copyright 2015-2027 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -18,7 +18,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+# along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 # -------------------------------------------------
 
 """
@@ -35,7 +35,8 @@ import logging
 import json
 import gzip
 
-from typing import Any, Dict, List, Sequence, Union
+from math import asin, atan2, cos, hypot, pi, sin
+from typing import Any, Dict, List, Sequence, Tuple, Union
 
 # A list of the input files we are to process, containing various designs of stick figures
 input_files: List[Dict[str, str]] = [
@@ -71,27 +72,39 @@ output_formats: List[Dict[str, Any]] = [
     {
         'name': "by_RA_Dec",
         'fields': ['ra', 'dec'],
+        'trailing_fields': ['pm_ra', 'pm_dec'],
         'mark_stars_in_neighbouring_constellations': False,
         'wrap_at_ra_0': False,
         'description': """
 ###
 ## Each line of this file lists a pair of stars, referenced by their right
-## ascensions (col 2 and 4) and declinations (col 3 and 5). To construct stick
-## figures, draw a line between each of the pairs of stars defined on the lines
-## of this file.
+## ascensions (col 2 and 4) and declinations (col 3 and 5), in degrees, ICRS,
+## for epoch J2000.0. To construct stick figures, draw a line between each of
+## the pairs of stars defined on the lines of this file.
+##
+## Columns 6 and 7 list the proper motion of the first star, and columns 8 and
+## 9 the proper motion of the second star, as mu_alpha * cos(delta) and
+## mu_delta, in milliarcseconds per year. These allow the stick figures to be
+## drawn at epochs other than J2000.0.
         """
     },
     {
         'name': "by_RA_Dec_wrapped",
         'fields': ['ra', 'dec'],
+        'trailing_fields': ['pm_ra', 'pm_dec'],
         'mark_stars_in_neighbouring_constellations': False,
         'wrap_at_ra_0': True,
         'description': """
 ###
 ## Each line of this file lists a pair of stars, referenced by their right
-## ascensions (col 2 and 4) and declinations (col 3 and 5). To construct stick
-## figures, draw a line between each of the pairs of stars defined on the lines
-## of this file.
+## ascensions (col 2 and 4) and declinations (col 3 and 5), in degrees, ICRS,
+## for epoch J2000.0. To construct stick figures, draw a line between each of
+## the pairs of stars defined on the lines of this file.
+##
+## Columns 6 and 7 list the proper motion of the first star, and columns 8 and
+## 9 the proper motion of the second star, as mu_alpha * cos(delta) and
+## mu_delta, in milliarcseconds per year. These allow the stick figures to be
+## drawn at epochs other than J2000.0.
 ##
 ## To aid with drawing all-sky charts with RA=23h59m on the far left and RA=0h
 ## on the far right, sticks which cross this line are repeated twice, since they
@@ -101,6 +114,43 @@ output_formats: List[Dict[str, Any]] = [
 """
     }
 ]
+
+# The epoch of the positions in the Hipparcos catalogue, and the epoch to which we propagate them
+hipparcos_epoch: float = 1991.25
+output_epoch: float = 2000.0
+
+
+def propagate_position(ra: float, dec: float, pm_ra: float, pm_dec: float, years: float) -> Tuple[float, float]:
+    """
+    Propagate a star's position along a great circle according to its proper motion.
+
+    :param ra:
+        Right ascension, degrees
+    :param dec:
+        Declination, degrees
+    :param pm_ra:
+        Proper motion mu_alpha * cos(delta), mas/year
+    :param pm_dec:
+        Proper motion mu_delta, mas/year
+    :param years:
+        Time interval to propagate position over, years
+    :return:
+        New (RA, Dec), degrees
+    """
+    mu: float = hypot(pm_ra, pm_dec)
+    if mu == 0 or years == 0:
+        return ra, dec
+    a: float = ra * pi / 180
+    d: float = dec * pi / 180
+    theta: float = mu * years * pi / 180 / 3600 / 1000
+
+    # Unit vector to star, and unit vectors pointing in directions of increasing RA and Dec
+    p = (cos(d) * cos(a), cos(d) * sin(a), sin(d))
+    e_ra = (-sin(a), cos(a), 0.)
+    e_dec = (-sin(d) * cos(a), -sin(d) * sin(a), cos(d))
+
+    q = [p[i] * cos(theta) + (pm_ra * e_ra[i] + pm_dec * e_dec[i]) / mu * sin(theta) for i in range(3)]
+    return (atan2(q[1], q[0]) * 180 / pi + 360) % 360, asin(max(-1., min(1., q[2]))) * 180 / pi
 
 
 def read_bright_star_catalogue() -> Dict[int, Dict[str, Union[int, float]]]:
@@ -117,7 +167,7 @@ def read_bright_star_catalogue() -> Dict[int, Dict[str, Union[int, float]]]:
             hd_number: int = int(line_str[25:31])
             ra_hrs: float = float(line_str[75:77])
             ra_min: float = float(line_str[77:79])
-            ra_sec: float = float(line_str[79:82])
+            ra_sec: float = float(line_str[79:83])
             dec_neg: bool = (line_str[83] == '-')
             dec_deg: float = float(line_str[84:86])
             dec_min: float = float(line_str[86:88])
@@ -125,6 +175,13 @@ def read_bright_star_catalogue() -> Dict[int, Dict[str, Union[int, float]]]:
             mag: float = float(line_str[102:107])
         except ValueError:
             continue
+
+        # Proper motion, mu_alpha * cos(delta) and mu_delta, converted from arcsec/yr into mas/yr
+        try:
+            pm_ra: float = float(line_str[148:154]) * 1000
+            pm_dec: float = float(line_str[154:160]) * 1000
+        except ValueError:
+            pm_ra = pm_dec = 0.
 
         # Output RA and Dec in degrees
         ra: float = (ra_hrs + (ra_min + (ra_sec / 60)) / 60) / 12 * 180.0
@@ -139,7 +196,9 @@ def read_bright_star_catalogue() -> Dict[int, Dict[str, Union[int, float]]]:
             "hr_number": hr_number,
             "mag": mag,
             "ra": ra,
-            "dec": dec
+            "dec": dec,
+            "pm_ra": pm_ra,
+            "pm_dec": pm_dec
         }
 
     logging.info("Read the Bright Star Catalogue. Found {:d} entries.".format(len(stars_by_hd)))
@@ -149,7 +208,8 @@ def read_bright_star_catalogue() -> Dict[int, Dict[str, Union[int, float]]]:
 def read_hipparcos_catalogue(stars_by_hd: Dict[int, Dict[str, Union[int, float]]]) \
         -> Dict[int, Dict[str, Union[int, float]]]:
     """
-    Read the Hipparcos catalogue, and insert HIP numbers into our catalog of star positions by HD number.
+    Read the Hipparcos catalogue, and insert HIP numbers into our catalog of star positions by HD number. We also
+    record each star's Hipparcos position (propagated to epoch J2000.0) and proper motion.
     """
     stars_by_hip: Dict[int, Dict[str, Union[int, float]]] = {}
     line_str: str
@@ -162,10 +222,29 @@ def read_hipparcos_catalogue(stars_by_hd: Dict[int, Dict[str, Union[int, float]]
         except ValueError:
             continue
         if hd_number in stars_by_hd:
-            stars_by_hip[hip_number] = {
+            star: Dict[str, Union[int, float]] = {
                 **stars_by_hd[hd_number],
-                "hd_number": hd_number
+                "hd_number": hd_number,
+                "ra_pm": stars_by_hd[hd_number]['ra'],
+                "dec_pm": stars_by_hd[hd_number]['dec']
             }
+
+            # Use the Hipparcos astrometry, where available. Otherwise, fall back on the Bright Star Catalogue, whose
+            # positions are already for epoch J2000.0
+            try:
+                ra_hip: float = float(line_str[51:63])  # degrees, ICRS, epoch J1991.25
+                dec_hip: float = float(line_str[64:76])  # degrees, ICRS, epoch J1991.25
+                pm_ra: float = float(line_str[87:95])  # mu_alpha * cos(delta), mas/yr
+                pm_dec: float = float(line_str[96:104])  # mas/yr
+                star['ra_pm'], star['dec_pm'] = propagate_position(ra=ra_hip, dec=dec_hip,
+                                                                   pm_ra=pm_ra, pm_dec=pm_dec,
+                                                                   years=output_epoch - hipparcos_epoch)
+                star['pm_ra'] = pm_ra
+                star['pm_dec'] = pm_dec
+            except ValueError:
+                pass
+
+            stars_by_hip[hip_number] = star
 
     logging.info("Read the Hipparcos Catalogue. Found {:d} entries.".format(len(stars_by_hip)))
     return stars_by_hip
@@ -195,8 +274,10 @@ def fetch_star_coordinates(hip_number_str: str, stars_by_hip: Dict[int, Dict[str
         "hip_number_str": hip_number_str,
         "wrong_constellation": star_in_neighbouring_constellation,
         "hr_number": star_description['hr_number'],
-        "ra": star_description['ra'],
-        "dec": star_description['dec']
+        "ra": star_description['ra_pm'],
+        "dec": star_description['dec_pm'],
+        "pm_ra": star_description['pm_ra'],
+        "pm_dec": star_description['pm_dec']
     }
 
 
@@ -259,7 +340,7 @@ def read_input_file(input_filename: str, stars_by_hip: Dict[int, Dict[str, Union
     }
 
 
-def convert_stick_figures():
+def convert_stick_figures() -> None:
     """
     Many entry point to convert all data files describing a set of stick figures into all the requested output formats.
     """
@@ -332,14 +413,16 @@ def convert_stick_figures():
                     for item in stick_split:
                         f.write("{:18} ".format(current_constellation))
                         star: str
-                        for star in ('line_start', 'line_end'):
-                            field: str
-                            for field in output_format['fields']:
-                                value: Union[int, float] = item[star][field]
-                                if isinstance(value, int):
-                                    f.write("{:12d} ".format(value))
-                                else:
-                                    f.write("{:12f} ".format(value))
+                        # Fields listed for each star in turn, followed by any trailing fields for each star in turn
+                        for field_list in (output_format['fields'], output_format.get('trailing_fields', [])):
+                            for star in ('line_start', 'line_end'):
+                                field: str
+                                for field in field_list:
+                                    value: Union[int, float] = item[star][field]
+                                    if isinstance(value, int):
+                                        f.write("{:12d} ".format(value))
+                                    else:
+                                        f.write("{:12f} ".format(value))
                         f.write("\n")
 
 

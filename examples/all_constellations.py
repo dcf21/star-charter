@@ -2,7 +2,7 @@
 # all_constellations.py
 #
 # -------------------------------------------------
-# Copyright 2015-2026 Dominic Ford
+# Copyright 2015-2027 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -17,7 +17,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+# along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 # -------------------------------------------------
 
 """
@@ -31,104 +31,108 @@ import re
 import sys
 
 from math import log
-from typing import List, Sequence, Tuple
+from typing import Final, List, Sequence, Tuple
 
 # List of all constellations, and details of the plot to produce for each one
 # Abbreviated name, full name, central RA (hr), central Dec (deg), angular width of field of view (deg)
+# Each chart is centred on the middle of the constellation's boundary, as projected onto the chart, and is sized so
+# that the constellation fills at least 70% (usually 75-85%) of the chart's height or width, while leaving room for
+# the names of the neighbouring constellations.
 constellations_list: Sequence[Tuple[str, str, float, float, float]] = (
-    ('AND', 'Andromeda', 0.5, 37.0, 70),
-    ('ANT', 'Antlia', 10.2, -33.0, 50),
-    ('APS', 'Apus', 16.0, -75.0, 40),
-    ('AQR', 'Aquarius', 22.1, -10, 67),
-    ('AQL', 'Aquila', 19.5, 3.0, 60),
-    ('ARA', 'Ara', 17.4, -57.0, 47),
-    ('ARI', 'Aries', 2.5, 20.0, 50),
-    ('AUR', 'Auriga', 5.9, 43.0, 60),
-    ('BOO', 'Bootes', 15.0, 32.0, 77),
-    ('CAE', 'Caelum', 4.75, -38.0, 45),
-    ('CAM', 'Camelopardalis', 6.0, 76.0, 77),
-    ('CNC', 'Cancer', 8.8, 21.0, 60),
-    ('CVN', 'Canes Venatici', 13.0, 41.0, 60),
-    ('CMA', 'Canis Major', 6.9, -23.0, 50),
-    ('CMI', 'Canis Minor', 7.75, 9, 40),
-    ('CAP', 'Capricornus', 21.0, -20.0, 55),
-    ('CAR', 'Carina', 8.3, -63.0, 65),
-    ('CAS', 'Cassiopeia', 1.0, 62.0, 65),
-    ('CEN', 'Centaurus', 13.0, -49.0, 65),
-    ('CEP', 'Cepheus', 22.0, 75.0, 70),
-    ('CET', 'Cetus', 1.5, -5.0, 70),
-    ('CHA', 'Chamaeleon', 10.2, -80.0, 40),
-    ('CIR', 'Circinus', 14.4, -64.0, 40),
-    ('COL', 'Columba', 6.0, -35.5, 40),
-    ('COM', 'Coma Berenices', 12.75, 23.0, 50),
-    ('CRA', 'Corona Australis', 18.4, -39.0, 40),
-    ('CRB', 'Corona Borealis', 15.95, 34.0, 40),
-    ('CRV', 'Corvus', 12.5, -18.0, 45),
-    ('CRT', 'Crater', 11.4, -15.0, 45),
-    ('CRU', 'Crux', 12.5, -60.0, 30),
-    ('CYG', 'Cygnus', 20.5, 43.0, 60),
-    ('DEL', 'Delphinus', 20.6, 12.0, 45),
-    ('DOR', 'Dorado', 5.0, -60.0, 40),
-    ('DRA', 'Draco', 15.2, 71.0, 77),
-    ('EQU', 'Equuleus', 21.2, 8.0, 40),
-    ('ERI', 'Eridanus', 3.8, -32.0, 92),
-    ('FOR', 'Fornax', 2.9, -31.0, 45),
-    ('GEM', 'Gemini', 7.0, 22.0, 55),
-    ('GRU', 'Grus', 22.4, -46.0, 55),
-    ('HER', 'Hercules', 17.3, 28.0, 77),
-    ('HOR', 'Horologium', 3.1, -53, 60),
-    ('HYA', 'Hydra', 11.4, -16.0, 105),
-    ('HYI', 'Hydrus', 2.5, -70.0, 50),
-    ('IND', 'Indus', 21.3, -60.0, 55),
-    ('LAC', 'Lacerta', 22.5, 47.0, 55),
-    ('LEO', 'Leo', 10.8, 15.0, 77),
-    ('LMI', 'Leo Minor', 10.2, 32.0, 55),
-    ('LEP', 'Lepus', 5.6, -16.0, 60),
-    ('LIB', 'Libra', 15.2, -16.0, 60),
-    ('LUP', 'Lupus', 15.2, -42, 58),
-    ('LYN', 'Lynx', 7.8, 48.0, 60),
-    ('LYR', 'Lyra', 18.8, 37.0, 55),
-    ('MEN', 'Mensa', 5.5, -78.0, 50),
-    ('MIC', 'Microscopium', 21.0, -36.0, 60),
-    ('MON', 'Monoceros', 6.9, -2.0, 52),
-    ('MUS', 'Musca', 12.6, -70.0, 45),
-    ('NOR', 'Norma', 16.1, -50.0, 45),
-    ('OCT', 'Octans', 21.5, -87.0, 60),
-    ('OPH', 'Ophiuchus', 17.2, -7.0, 77),
-    ('ORI', 'Orion', 5.5, 6.0, 60),
-    ('PAV', 'Pavo', 19.3, -64.0, 55),
-    ('PEG', 'Pegasus', 22.7, 19.0, 70),
-    ('PER', 'Perseus', 3.2, 48.0, 60),
-    ('PHE', 'Phoenix', 0.75, -50.0, 60),
-    ('PIC', 'Pictor', 5.3, -54.0, 55),
-    ('PSC', 'Pisces', 0.5, 15.0, 70),
-    ('PSA', 'Piscis Austrinus', 22.3, -29.0, 50),
-    ('PUP', 'Puppis', 7.2, -33.0, 77),
-    ('PYX', 'Pyxis', 8.9, -27.0, 50),
-    ('RET', 'Reticulum', 3.9, -60.0, 45),
-    ('SGE', 'Sagitta', 19.6, 19.5, 40),
-    ('SGR', 'Sagittarius', 18.8, -27.0, 72),
-    ('SCO', 'Scorpius', 16.8, -28.0, 70),
-    ('SCL', 'Sculptor', 0.4, -32.0, 55),
-    ('SCT', 'Scutum', 18.8, -11.0, 38),
-    ('SER1', 'Serpens Caput', 15.58, 11.0, 60),
-    ('SER2', 'Serpens Cauda', 17.8, -7.0, 55),
-    ('SEX', 'Sextans', 10.25, -2.0, 55),
-    ('TAU', 'Taurus', 4.7, 16.0, 58),
-    ('TEL', 'Telescopium', 19.3, -50.0, 45),
-    ('TRI', 'Triangulum', 2.2, 34.0, 47),
-    ('TRA', 'Triangulum Australe', 16.1, -64.0, 45),
-    ('TUC', 'Tucana', 0.0, -65.0, 48),
-    ('UMA', 'Ursa Major', 11.1, 52.0, 77),
-    ('UMI', 'Ursa Minor', 15.0, 80.0, 55),
-    ('VEL', 'Vela', 9.6, -47.0, 50),
-    ('VIR', 'Virgo', 13.5, -5.0, 77),
-    ('VOL', 'Volans', 7.8, -68.0, 40),
-    ('VUL', 'Vulpecula', 20.2, 25.0, 52)
+    ('AND', 'Andromeda', 0.78, 38.8, 63.1),
+    ('ANT', 'Antlia', 10.23, -32.9, 30.4),
+    ('APS', 'Apus', 16.20, -76.3, 31.4),
+    ('AQR', 'Aquarius', 22.28, -11.5, 65.7),
+    ('AQL', 'Aquila', 19.67, 3.5, 56.8),
+    ('ARA', 'Ara', 17.36, -56.7, 49.6),
+    ('ARI', 'Aries', 2.61, 21.1, 39.4),
+    ('AUR', 'Auriga', 6.02, 42.4, 53.0),
+    ('BOO', 'Bootes', 14.55, 31.5, 86.7),
+    ('CAE', 'Caelum', 4.73, -37.9, 49.0),
+    ('CAM', 'Camelopardalis', 5.56, 75.0, 85.0),
+    ('CNC', 'Cancer', 8.65, 20.0, 49.6),
+    ('CVN', 'Canes Venatici', 13.14, 40.5, 46.6),
+    ('CMA', 'Canis Major', 6.84, -22.3, 41.6),
+    ('CMI', 'Canis Minor', 7.65, 6.4, 25.4),
+    ('CAP', 'Capricornus', 21.05, -18.4, 36.6),
+    ('CAR', 'Carina', 8.44, -65.3, 58.7),
+    ('CAS', 'Cassiopeia', 0.97, 63.5, 65.4),
+    ('CEN', 'Centaurus', 13.15, -48.6, 75.8),
+    ('CEP', 'Cepheus', 21.94, 74.2, 75.7),
+    ('CET', 'Cetus', 1.68, -7.9, 71.5),
+    ('CHA', 'Chamaeleon', 10.69, -80.5, 24.7),
+    ('CIR', 'Circinus', 14.70, -63.3, 28.9),
+    ('COL', 'Columba', 5.85, -35.5, 30.8),
+    ('COM', 'Coma Berenices', 12.79, 23.5, 37.7),
+    ('CRA', 'Corona Australis', 18.64, -41.4, 18.8),
+    ('CRB', 'Corona Borealis', 15.84, 32.8, 26.7),
+    ('CRV', 'Corvus', 12.44, -18.5, 25.5),
+    ('CRT', 'Crater', 11.40, -16.0, 34.8),
+    ('CRU', 'Crux', 12.45, -60.3, 17.1),
+    ('CYG', 'Cygnus', 20.58, 44.9, 60.4),
+    ('DEL', 'Delphinus', 20.69, 11.7, 34.4),
+    ('DOR', 'Dorado', 4.98, -60.3, 42.1),
+    ('DRA', 'Draco', 16.65, 72.9, 85.7),
+    ('EQU', 'Equuleus', 21.19, 7.8, 19.8),
+    ('ERI', 'Eridanus', 3.80, -30.9, 122.6),
+    ('FOR', 'Fornax', 2.80, -32.1, 33.5),
+    ('GEM', 'Gemini', 7.04, 22.8, 54.1),
+    ('GRU', 'Grus', 22.45, -46.8, 38.7),
+    ('HER', 'Hercules', 17.51, 28.7, 105.8),
+    ('HOR', 'Horologium', 3.43, -53.9, 51.6),
+    ('HYA', 'Hydra', 11.37, -17.2, 113.2),
+    ('HYI', 'Hydrus', 2.73, -70.9, 47.1),
+    ('IND', 'Indus', 21.52, -60.6, 57.5),
+    ('LAC', 'Lacerta', 22.47, 46.2, 40.4),
+    ('LEO', 'Leo', 10.66, 13.7, 74.1),
+    ('LMI', 'Leo Minor', 10.28, 32.3, 34.9),
+    ('LEP', 'Lepus', 5.58, -19.2, 32.9),
+    ('LIB', 'Libra', 15.20, -15.3, 54.6),
+    ('LUP', 'Lupus', 15.30, -43.2, 48.9),
+    ('LYN', 'Lynx', 8.24, 49.0, 58.3),
+    ('LYR', 'Lyra', 18.85, 36.8, 41.2),
+    ('MEN', 'Mensa', 5.49, -77.8, 29.6),
+    ('MIC', 'Microscopium', 20.96, -36.4, 33.0),
+    ('MON', 'Monoceros', 7.06, 0.2, 43.7),
+    ('MUS', 'Musca', 12.56, -70.5, 21.9),
+    ('NOR', 'Norma', 15.97, -51.5, 41.0),
+    ('OCT', 'Octans', 20.28, -84.6, 46.2),
+    ('OPH', 'Ophiuchus', 17.40, -7.9, 81.3),
+    ('ORI', 'Orion', 5.57, 6.0, 62.3),
+    ('PAV', 'Pavo', 19.51, -66.6, 36.6),
+    ('PEG', 'Pegasus', 22.70, 19.8, 63.6),
+    ('PER', 'Perseus', 3.37, 45.8, 54.1),
+    ('PHE', 'Phoenix', 0.93, -49.5, 40.1),
+    ('PIC', 'Pictor', 5.55, -54.1, 47.2),
+    ('PSC', 'Pisces', 0.47, 14.0, 78.5),
+    ('PSA', 'Piscis Austrinus', 22.28, -31.0, 26.6),
+    ('PUP', 'Puppis', 7.46, -31.8, 89.6),
+    ('PYX', 'Pyxis', 8.95, -27.5, 37.1),
+    ('RET', 'Reticulum', 3.92, -60.2, 27.5),
+    ('SGE', 'Sagitta', 19.66, 19.0, 23.4),
+    ('SGR', 'Sagittarius', 19.02, -29.4, 64.3),
+    ('SCO', 'Scorpius', 16.83, -27.5, 78.5),
+    ('SCL', 'Sculptor', 0.44, -32.9, 51.1),
+    ('SCT', 'Scutum', 18.67, -9.9, 22.6),
+    ('SER1', 'Serpens Caput', 15.78, 11.0, 65.3),
+    ('SER2', 'Serpens Cauda', 18.13, -5.0, 42.3),
+    ('SEX', 'Sextans', 10.27, -2.6, 33.9),
+    ('TAU', 'Taurus', 4.63, 15.4, 60.8),
+    ('TEL', 'Telescopium', 19.32, -51.7, 28.6),
+    ('TRI', 'Triangulum', 2.17, 31.6, 22.2),
+    ('TRA', 'Triangulum Australe', 16.08, -65.8, 20.4),
+    ('TUC', 'Tucana', 23.74, -66.5, 37.5),
+    # Ursa Major is zoomed in further (95% fill) to reduce clutter, at the cost of some neighbouring names
+    ('UMA', 'Ursa Major', 11.30, 53.1, 80.7),
+    ('UMI', 'Ursa Minor', 14.88, 78.7, 48.8),
+    ('VEL', 'Vela', 9.62, -48.2, 40.3),
+    ('VIR', 'Virgo', 13.41, -4.3, 72.2),
+    ('VOL', 'Volans', 7.83, -70.2, 22.1),
+    ('VUL', 'Vulpecula', 20.22, 24.8, 43.8)
 )
 
 # Template configuration file that we use to make all the star charts
-template_configuration: str = """
+template_configuration: Final[str] = """
 DEFAULTS
 ra_central={ra}
 dec_central={dec}
@@ -140,6 +144,7 @@ constellation_boundaries=1
 constellation_sticks=1
 constellation_stick_design={stick_design}
 constellation_highlight={constellation_abbrev}
+label_constellation_highlight_only=1
 constellations_capitalise=1
 constellation_label_size=1.4
 coords=ra_dec
@@ -162,7 +167,7 @@ output_filename={output_dir}/{output_filename}.png
 """
 
 
-def draw_constellation_charts():
+def draw_constellation_charts() -> None:
     """
     Create diagrams of all the constellations in parallel.
     """
@@ -187,9 +192,24 @@ def draw_constellation_charts():
     p.starmap(draw_chart, arguments)
 
 
-def draw_chart(abbrev: str, name: str, ra: float, dec: float, fov: float, stick_design: str):
+def draw_chart(abbrev: str, name: str, ra: float, dec: float, fov: float, stick_design: str) -> None:
     """
     Create a single constellation chart.
+
+    :param abbrev:
+        The three-letter abbreviation of the constellation to highlight.
+    :param name:
+        The name of the constellation, used in the output filename.
+    :param ra:
+        The right ascension of the centre of the chart.
+    :param dec:
+        The declination of the centre of the chart (degrees).
+    :param fov:
+        The angular width of the chart (degrees).
+    :param stick_design:
+        The set of constellation stick figures to draw (e.g. iau, rey or simplified).
+    :return:
+        None
     """
 
     # Logging update

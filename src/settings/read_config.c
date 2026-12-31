@@ -1,7 +1,7 @@
 // read_config.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdio.h>
@@ -166,9 +166,9 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         scan = next_word(scan);
         get_word(included_filename, scan, FNAME_LENGTH);
 
-        // Append path to filename
+        // Append path to filename, unless it is already an absolute path
         char full_included_path[FNAME_LENGTH];
-        if (current_path != NULL) {
+        if ((current_path != NULL) && (included_filename[0] != '/')) {
             snprintf(full_included_path, FNAME_LENGTH, "%s/%s", current_path, included_filename);
         } else {
             snprintf(full_included_path, FNAME_LENGTH, "%s", included_filename);
@@ -302,7 +302,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         return 0;
     } else if (strcmp(key, "text") == 0) {
         //! text - Overlay a custom text label on the star chart. Each label should be specified in the format
-        //! `<coordinates>,<xpos>,<ypos>,<xalign>,<yalign>,<font_size>,<colour r>,<colour g>,<colour b>,<label string>`,
+        //! `<coordinates>,<xpos>,<ypos>,<xalign>,<yalign>,<font_size>,<font_bold>,<font_italic>,<colour r>,<colour g>,<colour b>,<label string>`,
         //! where `coordinates` should be `page` or `ra_dec`. If `page` is selected, then `xpos` and `ypos` are in the
         //! range 0-1; if `ra_dec` is selected then `xpos` is RA/hours and `ypos` is Dec/degs. `xalign` and `yalign`
         //! are in the range -1 (left) to 1 (right), and colour components are in the range 0-1. To overlay multiple
@@ -313,7 +313,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
             stch_error(temp_err_string);
             return 1;
         }
-        strcpy(x->text_labels[x->text_labels_custom_count], key_val);
+        snprintf(x->text_labels[x->text_labels_custom_count], FNAME_LENGTH, "%s", key_val);
         x->text_labels_custom_count++;
         return 0;
     } else if (strcmp(key, "arrow") == 0) {
@@ -330,7 +330,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
             stch_error(temp_err_string);
             return 1;
         }
-        strcpy(x->arrow_labels[x->arrow_labels_custom_count], key_val);
+        snprintf(x->arrow_labels[x->arrow_labels_custom_count], FNAME_LENGTH, "%s", key_val);
         x->arrow_labels_custom_count++;
         return 0;
     } else if (strcmp(key, "axis_ticks_value_only") == 0) {
@@ -338,6 +338,13 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! will be preceded by alpha= or delta=
         CHECK_VALUE_NUMERIC("axis_ticks_value_only")
         x->axis_ticks_value_only = (int) key_val_num;
+        return 0;
+    } else if (strcmp(key, "axis_tick_labels") == 0) {
+        //! axis_tick_labels - Boolean (0 or 1) indicating whether to write coordinate labels (e.g. "5h" or "30 deg")
+        //! around the edges of the chart. If 0, the margins around the chart are also reduced, since they are no
+        //! longer needed to hold these labels. Default: 1.
+        CHECK_VALUE_NUMERIC("axis_tick_labels")
+        x->axis_tick_labels = (int) key_val_num;
         return 0;
     } else if (strcmp(key, "axis_label") == 0) {
         //! axis_label - Boolean (0 or 1) indicating whether to write "Right ascension" and "Declination" on the
@@ -349,21 +356,27 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! output_dpi - The DPI resolution of the output file. Default 200 DPI for PNG files; 72 DPI for
         //! vector graphics.
         CHECK_VALUE_NUMERIC("output_dpi")
+        if (!(key_val_num > 0)) {
+            snprintf(temp_err_string, FNAME_LENGTH,
+                     "Bad input file. output_dpi should be greater than zero on line %d.", file_line_number);
+            stch_error(temp_err_string);
+            return 1;
+        }
         x->dpi = key_val_num;
         return 0;
     } else if (strcmp(key, "output_filename") == 0) {
         //! output_filename - The target filename for the star chart. The file type (svg, png, eps or pdf) is
         //! inferred from the file extension.
-        strcpy(x->output_filename, key_val);
+        snprintf(x->output_filename, FNAME_LENGTH, "%s", key_val);
         return 0;
     } else if (strcmp(key, "galaxy_map_filename") == 0) {
         //! galaxy_map_filename - The binary file from which to read the shaded map of the Milky Way
-        strcpy(x->galaxy_map_filename, key_val);
+        snprintf(x->galaxy_map_filename, FNAME_LENGTH, "%s", key_val);
         return 0;
     } else if (strcmp(key, "photo_filename") == 0) {
         //! photo_filename - The filename of a PNG image to render behind the star chart. Leave blank to show no
         //! image.
-        strcpy(x->photo_filename, key_val);
+        snprintf(x->photo_filename, FNAME_LENGTH, "%s", key_val);
         x->star_col = (colour){0.75, 0.75, 0.25, 1};
         x->grid_col = (colour){0.5, 0.5, 0.5, 1};
         if (!x->aspect_is_set) x->aspect = 2. / 3.;
@@ -373,12 +386,13 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         x->projection_is_set = 1;
         return 0;
     } else if (strcmp(key, "copyright") == 0) {
-        //! copyright - The copyright string to write under the star chart
-        strcpy(x->copyright, key_val);
+        //! copyright - The copyright string to write under the star chart. The sequence "\\n" (a backslash followed
+        //! by the letter n) starts a new line.
+        snprintf(x->copyright, FNAME_LENGTH, "%s", key_val);
         return 0;
     } else if (strcmp(key, "title") == 0) {
         //! title - The heading to write at the top of the star chart
-        strcpy(x->title, key_val);
+        snprintf(x->title, FNAME_LENGTH, "%s", key_val);
         return 0;
     } else if (strcmp(key, "language") == 0) {
         //! language - The language used for the constellation names. Either "english" or "french".
@@ -408,9 +422,10 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         x->show_horizon_zenith = (int) key_val_num;
         return 0;
     } else if (strcmp(key, "horizon_zenith_marker_size") == 0) {
-        //! horizon_zenith_marker_size - Scaling factor to apply to the size of the marker used at the zenith. Default 1.
+        //! horizon_zenith_marker_size - Scaling factor to apply to the size of the marker used at the zenith.
+        //! Default 1.
         CHECK_VALUE_NUMERIC("horizon_zenith_marker_size")
-        x->horizon_zenith_marker_size = (int) key_val_num;
+        x->horizon_zenith_marker_size = key_val_num;
         return 0;
     } else if (strcmp(key, "horizon_zenith_col") == 0) {
         //! horizon_zenith_col - Colour to use for the marker at the zenith.
@@ -447,7 +462,8 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         x->horizon_cardinal_points_labels_colour = colour_from_string(key_val);
         return 0;
     } else if (strcmp(key, "horizon_cardinal_points_marker_size") == 0) {
-        //! horizon_cardinal_points_marker_size - Size scaling of the cardinal-point markers along the horizon. Default 1.
+        //! horizon_cardinal_points_marker_size - Size scaling of the cardinal-point markers along the horizon.
+        //! Default 1.
         CHECK_VALUE_NUMERIC("horizon_cardinal_points_marker_size")
         x->horizon_cardinal_points_marker_size = key_val_num;
         return 0;
@@ -467,7 +483,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! horizon_graphic - String specifying a PNG graphic that we should use for the horizon. The string should
         //! have the following comma-separated components, with defaults as shown: filename, azimuth_central=0,
         //! angular_width=360, y_position_horizon=height/2, angular_height. Only the filename is compulsory.
-        if (x->horizon_graphics_count > MAX_HORIZON_GRAPHICS) {
+        if (x->horizon_graphics_count >= MAX_HORIZON_GRAPHICS) {
             snprintf(temp_err_string, FNAME_LENGTH,
                      "Bad input file. Too many entries for <horizon_graphic>.");
             stch_error(temp_err_string);
@@ -531,7 +547,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! meteor_radiant_marker_size - Scaling factor to apply to the size of the markers at the radiants of
         //! meteor showers. Default 1.
         CHECK_VALUE_NUMERIC("meteor_radiant_marker_size")
-        x->meteor_radiant_marker_size = (int) key_val_num;
+        x->meteor_radiant_marker_size = key_val_num;
         return 0;
     } else if (strcmp(key, "meteor_radiant_colour") == 0) {
         //! meteor_radiant_colour - Colour to use for the markers at the radiants of meteor showers.
@@ -566,7 +582,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
             stch_error(temp_err_string);
             return 1;
         }
-        strcpy(x->solar_system_labels[x->solar_system_labels_custom_count], key_val);
+        snprintf(x->solar_system_labels[x->solar_system_labels_custom_count], FNAME_LENGTH, "%s", key_val);
         x->solar_system_labels_custom_count++;
         return 0;
     } else if (strcmp(key, "solar_system_ids") == 0) {
@@ -580,7 +596,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
             stch_error(temp_err_string);
             return 1;
         }
-        strcpy(x->solar_system_ids[x->solar_system_ids_custom_count], key_val);
+        snprintf(x->solar_system_ids[x->solar_system_ids_custom_count], FNAME_LENGTH, "%s", key_val);
         x->solar_system_ids_custom_count++;
         return 0;
     } else if (strcmp(key, "solar_system_col") == 0) {
@@ -631,6 +647,39 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! solar_system_moon_colour - The colour to use to represent the illuminated portion of the Moon.
         x->solar_system_moon_colour = colour_from_string(key_val);
         return 0;
+    } else if (strcmp(key, "solar_system_moon_earth_shadow") == 0) {
+        //! solar_system_moon_earth_shadow - Boolean flag (0 or 1) indicating whether to shade the parts of the Moon's
+        //! disc which lie within the Earth's umbra and penumbra, to depict lunar eclipses. Default: 0.
+        CHECK_VALUE_NUMERIC("solar_system_moon_earth_shadow")
+        x->solar_system_moon_earth_shadow = (int) key_val_num;
+        return 0;
+    } else if (strcmp(key, "solar_system_moon_umbra_colour") == 0) {
+        //! solar_system_moon_umbra_colour - The colour of the parts of the Moon's disc which lie within the Earth's
+        //! umbra (when <solar_system_moon_earth_shadow> is set). The colour is darkened towards the centre of the
+        //! umbra. Default: 0.55,0.22,0.10.
+        x->solar_system_moon_umbra_colour = colour_from_string(key_val);
+        return 0;
+    } else if (strcmp(key, "solar_system_moon_penumbra_darkness") == 0) {
+        //! solar_system_moon_penumbra_darkness - The opacity of the darkening applied to the parts of the Moon's disc
+        //! within the Earth's penumbra (when <solar_system_moon_earth_shadow> is set), for points where the Sun is
+        //! entirely hidden by the Earth. The darkening is proportional to the fraction of the Sun's disc which is
+        //! hidden. Default: 0.6.
+        CHECK_VALUE_NUMERIC("solar_system_moon_penumbra_darkness")
+        x->solar_system_moon_penumbra_darkness = key_val_num;
+        return 0;
+    } else if (strcmp(key, "solar_system_earth_shadow_outline") == 0) {
+        //! solar_system_earth_shadow_outline - Boolean flag (0 or 1) indicating whether to draw the outlines of the
+        //! Earth's umbra (solid line) and penumbra (dashed line) around the Moon (when <solar_system_moon_earth_shadow>
+        //! is set). The outlines are drawn on the same scale as the Moon, which is scaled by
+        //! <solar_system_sun_actual_size_scaling>. Default: 0.
+        CHECK_VALUE_NUMERIC("solar_system_earth_shadow_outline")
+        x->solar_system_earth_shadow_outline = (int) key_val_num;
+        return 0;
+    } else if (strcmp(key, "solar_system_earth_shadow_outline_col") == 0) {
+        //! solar_system_earth_shadow_outline_col - The colour to use for the outlines of the Earth's umbra and
+        //! penumbra. Default: 0.9,0.4,0.3.
+        x->solar_system_earth_shadow_outline_col = colour_from_string(key_val);
+        return 0;
     } else if (strcmp(key, "solar_system_sun_actual_size") == 0) {
         //! solar_system_sun_actual_size - Boolean flag (0 or 1) indicating whether to show the Sun's actual size
         //! (true), or whether to give it a generic marker like the other planets (false). Default: 0.
@@ -642,6 +691,18 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! drawing them at actual size and phase. Default: 1.
         CHECK_VALUE_NUMERIC("solar_system_sun_actual_size_scaling")
         x->solar_system_sun_actual_size_scaling = key_val_num;
+        return 0;
+    } else if (strcmp(key, "solar_system_label_bold") == 0) {
+        //! solar_system_label_bold - Boolean (0 or 1) indicating whether we render the text labels next to solar
+        //! system objects in bold. Default: 0.
+        CHECK_VALUE_NUMERIC("solar_system_label_bold")
+        x->solar_system_label_bold = (int) key_val_num;
+        return 0;
+    } else if (strcmp(key, "solar_system_label_size") == 0) {
+        //! solar_system_label_size - Relative font size to use for the text labels next to solar system objects. This
+        //! is applied in addition to <label_font_size_scaling>, which scales all labels. Default: 1.
+        CHECK_VALUE_NUMERIC("solar_system_label_size")
+        x->solar_system_label_size = key_val_num;
         return 0;
     } else if (strcmp(key, "solar_system_sun_col") == 0) {
         //! solar_system_sun_col - The colour to use when drawing the Sun's actual size (when
@@ -775,9 +836,23 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         x->constellation_label_col = colour_from_string(key_val);
         return 0;
     } else if (strcmp(key, "zodiacal_only") == 0) {
-        //! zodiacal_only - Boolean (0 or 1) indicating whether we plot only the zodiacal constellations
-        CHECK_VALUE_NUMERIC("zodiacal_only")
-        x->zodiacal_only = (int) key_val_num;
+        //! zodiacal_only - Select whether we plot only the zodiacal constellations. Set to `0` or `no` to plot all
+        //! constellations; `1`, `yes` or `include_ophiuchus` to plot only the zodiacal constellations, counting
+        //! Ophiuchus as one of them; or `exclude_ophiuchus` to plot only the 12 traditional zodiacal constellations.
+        if ((str_cmp_no_case(key_val, "no") == 0) || (key_val_num_valid && (key_val_num == 0))) {
+            x->zodiacal_only = SW_ZODIACAL_ALL;
+        } else if ((str_cmp_no_case(key_val, "yes") == 0) || (str_cmp_no_case(key_val, "include_ophiuchus") == 0) ||
+                   (key_val_num_valid && (key_val_num == 1))) {
+            x->zodiacal_only = SW_ZODIACAL_INCLUDE_OPHIUCHUS;
+        } else if (str_cmp_no_case(key_val, "exclude_ophiuchus") == 0) {
+            x->zodiacal_only = SW_ZODIACAL_EXCLUDE_OPHIUCHUS;
+        } else {
+            snprintf(temp_err_string, FNAME_LENGTH,
+                     "Bad input file. Setting 'zodiacal_only' should be 0, 1, no, yes, include_ophiuchus or "
+                     "exclude_ophiuchus on line %d.", file_line_number);
+            stch_error(temp_err_string);
+            return 1;
+        }
         return 0;
     } else if (strcmp(key, "projection") == 0) {
         //! projection - Select projection to use. Set to stereographic, flat, peters, gnomonic, sphere or alt_az.
@@ -840,12 +915,24 @@ int process_configuration_file_line(char *line, const char *filename, const int 
     } else if (strcmp(key, "angular_width") == 0) {
         //! angular_width - The angular width of the star chart on the sky, degrees
         CHECK_VALUE_NUMERIC("angular_width")
+        if (!(key_val_num > 0)) {
+            snprintf(temp_err_string, FNAME_LENGTH,
+                     "Bad input file. angular_width should be greater than zero on line %d.", file_line_number);
+            stch_error(temp_err_string);
+            return 1;
+        }
         x->angular_width = key_val_num;
         x->angular_width_is_set = 1;
         return 0;
     } else if (strcmp(key, "width") == 0) {
         //! width - The width of the star chart, in cm
         CHECK_VALUE_NUMERIC("width")
+        if (!(key_val_num > 0)) {
+            snprintf(temp_err_string, FNAME_LENGTH,
+                     "Bad input file. width should be greater than zero on line %d.", file_line_number);
+            stch_error(temp_err_string);
+            return 1;
+        }
         x->width = key_val_num;
         return 0;
     } else if (strcmp(key, "aspect") == 0) {
@@ -855,7 +942,8 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         x->aspect_is_set = 1;
         return 0;
     } else if (strcmp(key, "bleed_margin") == 0) {
-        //! bleed_margin - The bleed margin around the star chart, in cm. A guide line is drawn marking the bleed margin.
+        //! bleed_margin - The bleed margin around the star chart, in cm. A guide line is drawn marking the bleed
+        //! margin.
         CHECK_VALUE_NUMERIC("bleed_margin")
         x->bleed_margin = key_val_num;
         return 0;
@@ -919,6 +1007,14 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! by its three-letter abbreviation
         snprintf(x->constellation_highlight, 6, "%s", key_val);
         x->constellation_highlight[6] = '\0';
+        return 0;
+    } else if (strcmp(key, "label_constellation_highlight_only") == 0) {
+        //! label_constellation_highlight_only - Boolean (0 or 1) indicating whether we only write text labels next
+        //! to stars and deep sky objects which lie within the constellation selected by <constellation_highlight>.
+        //! Constellation names are labelled as normal. This has no effect if no constellation is highlighted.
+        //! Default: 0.
+        CHECK_VALUE_NUMERIC("label_constellation_highlight_only")
+        x->label_constellation_highlight_only = (int) key_val_num;
         return 0;
     } else if (strcmp(key, "plot_stars") == 0) {
         //! plot_stars - Boolean (0 or 1) indicating whether we plot any stars
@@ -994,9 +1090,22 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         x->star_variable_labels = (int) key_val_num;
         return 0;
     } else if (strcmp(key, "star_allow_multiple_labels") == 0) {
-        //! star_allow_multiple_labels - Boolean (0 or 1) indicating whether we allow multiple labels next to a single star
+        //! star_allow_multiple_labels - Boolean (0 or 1) indicating whether we allow multiple labels next to a single
+        //! star
         CHECK_VALUE_NUMERIC("star_allow_multiple_labels")
         x->star_allow_multiple_labels = (int) key_val_num;
+        return 0;
+    } else if (strcmp(key, "star_label_bold") == 0) {
+        //! star_label_bold - Boolean (0 or 1) indicating whether we render the text labels next to stars in bold.
+        //! Default: 0.
+        CHECK_VALUE_NUMERIC("star_label_bold")
+        x->star_label_bold = (int) key_val_num;
+        return 0;
+    } else if (strcmp(key, "star_label_size") == 0) {
+        //! star_label_size - Relative font size to use for the text labels next to stars. This is applied in
+        //! addition to <label_font_size_scaling>, which scales all labels. Default: 1.
+        CHECK_VALUE_NUMERIC("star_label_size")
+        x->star_label_size = key_val_num;
         return 0;
     } else if (strcmp(key, "star_catalogue") == 0) {
         //! star_catalogue - Select the star catalogue to use when showing the catalogue numbers of stars. Set to
@@ -1088,6 +1197,12 @@ int process_configuration_file_line(char *line, const char *filename, const int 
     } else if (strcmp(key, "mag_step") == 0) {
         //! mag_step - The magnitude interval between the samples shown on the magnitude key under the chart
         CHECK_VALUE_NUMERIC("mag_step")
+        if (key_val_num < 0.01) {
+            snprintf(temp_err_string, FNAME_LENGTH,
+                     "Bad input file. mag_step should be at least 0.01 on line %d.", file_line_number);
+            stch_error(temp_err_string);
+            return 1;
+        }
         x->mag_step = key_val_num;
         return 0;
     } else if (strcmp(key, "mag_alpha") == 0) {
@@ -1102,9 +1217,17 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         x->mag_size_norm = key_val_num;
         return 0;
     } else if (strcmp(key, "mag_size_maximum_permitted") == 0) {
-        //! mag_size_maximum_permitted - The maximum permitted radius of a star, mm. If this is exceeded, all stars are made smaller.
+        //! mag_size_maximum_permitted - The maximum permitted radius of a star, mm. If this is exceeded, all stars are
+        //! made smaller.
         CHECK_VALUE_NUMERIC("mag_size_maximum_permitted")
         x->mag_size_maximum_permitted = key_val_num;
+        return 0;
+    } else if (strcmp(key, "multiple_star_resolution") == 0) {
+        //! multiple_star_resolution - The smallest separation on the page (mm) at which the components of a multiple
+        //! star are drawn as separate stars. They are also kept together until they are further apart than the radius
+        //! of the dot for the whole system.
+        CHECK_VALUE_NUMERIC("multiple_star_resolution")
+        x->multiple_star_resolution = key_val_num;
         return 0;
     } else if (strcmp(key, "maximum_star_count") == 0) {
         //! maximum_star_count - The maximum number of stars to draw. If this is exceeded, only the brightest stars
@@ -1139,7 +1262,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         //! must_label_brighter_than - We must label all objects brighter than this magnitude threshold, even if
         //! there's no space on the chart. Default -10.
         CHECK_VALUE_NUMERIC("must_label_brighter_than")
-        x->must_label_brighter_than = (int) key_val_num;
+        x->must_label_brighter_than = key_val_num;
         return 0;
     } else if (strcmp(key, "highlight_objects") == 0) {
         //! highlight_objects - Comma-separated list of object names that we must highlight.
@@ -1160,7 +1283,8 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         }
         return 0;
     } else if (strcmp(key, "must_label_objects") == 0) {
-        //! must_label_objects - Comma-separated list of object names that we must display.
+        //! must_label_objects - Comma-separated list of object names that we must display. Solar system objects
+        //! selected with <solar_system_ids> may be identified either by their label or by their ID.
         const char *in_scan = key_val;
         while (*in_scan != '\0') {
             char buffer[LSTR_LENGTH];
@@ -1238,6 +1362,12 @@ int process_configuration_file_line(char *line, const char *filename, const int 
     } else if (strcmp(key, "galaxy_map_width_pixels") == 0) {
         //! galaxy_map_width_pixels - The number of horizontal pixels across the shaded map of the Milky Way
         CHECK_VALUE_NUMERIC("galaxy_map_width_pixels")
+        if (!(key_val_num > 0)) {
+            snprintf(temp_err_string, FNAME_LENGTH,
+                     "Bad input file. galaxy_map_width_pixels should be greater than zero on line %d.", file_line_number);
+            stch_error(temp_err_string);
+            return 1;
+        }
         x->galaxy_map_width_pixels = (int) key_val_num;
         return 0;
     } else if (strcmp(key, "galaxy_col") == 0) {
@@ -1279,6 +1409,14 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         CHECK_VALUE_NUMERIC("cardinals")
         x->cardinals = (int) key_val_num;
         return 0;
+    } else if (strcmp(key, "label_shadow") == 0) {
+        //! label_shadow - Boolean (0 or 1) indicating whether labels may have a dark shadow drawn behind them, to make
+        //! them stand out against the Milky Way. This applies to the names of constellations (if
+        //! <constellations_label_shadow> is set), and to the labels on ephemeris tracks and great circles. If 0,
+        //! no labels have shadows. Default: 1.
+        CHECK_VALUE_NUMERIC("label_shadow")
+        x->label_shadow = (int) key_val_num;
+        return 0;
     } else if (strcmp(key, "label_font_size_scaling") == 0) {
         //! label_font_size_scaling - Scaling factor to be applied to the font size of all star and DSO labels
         CHECK_VALUE_NUMERIC("label_font_size_scaling")
@@ -1295,7 +1433,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
             stch_error(temp_err_string);
             return 1;
         }
-        strcpy(x->ephemeris_definitions[x->ephemeris_custom_count], key_val);
+        snprintf(x->ephemeris_definitions[x->ephemeris_custom_count], FNAME_LENGTH, "%s", key_val);
         x->ephemeris_custom_count++;
         return 0;
     } else if (strcmp(key, "ephemeris_epochs") == 0) {
@@ -1308,7 +1446,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
             stch_error(temp_err_string);
             return 1;
         }
-        strcpy(x->ephemeris_epochs[x->ephemeris_epochs_custom_count], key_val);
+        snprintf(x->ephemeris_epochs[x->ephemeris_epochs_custom_count], FNAME_LENGTH, "%s", key_val);
         x->ephemeris_epochs_custom_count++;
         return 0;
     } else if (strcmp(key, "ephemeris_label_interval") == 0) {
@@ -1337,7 +1475,7 @@ int process_configuration_file_line(char *line, const char *filename, const int 
             stch_error(temp_err_string);
             return 1;
         }
-        strcpy(x->ephemeris_epoch_labels[x->ephemeris_epoch_labels_custom_count], key_val);
+        snprintf(x->ephemeris_epoch_labels[x->ephemeris_epoch_labels_custom_count], FNAME_LENGTH, "%s", key_val);
         x->ephemeris_epoch_labels_custom_count++;
         return 0;
     } else if (strcmp(key, "ephemeris_style") == 0) {
@@ -1410,7 +1548,8 @@ int process_configuration_file_line(char *line, const char *filename, const int 
         return 0;
     } else if (strcmp(key, "must_show_all_ephemeris_labels") == 0) {
         //! must_show_all_ephemeris_labels - Boolean (0 or 1) indicating whether we must show all ephemeris text labels,
-        //! even if they collide with other text.
+        //! even if they collide with other text. This also forces the display of the labels of the static solar
+        //! system objects selected with <solar_system_ids>.
         CHECK_VALUE_NUMERIC("must_show_all_ephemeris_labels")
         x->must_show_all_ephemeris_labels = (int) key_val_num;
         return 0;
@@ -1431,16 +1570,22 @@ int process_configuration_file_line(char *line, const char *filename, const int 
             stch_error(temp_err_string);
             return 1;
         }
-        strcpy(x->scale_bars[x->scale_bars_custom_count], key_val);
+        snprintf(x->scale_bars[x->scale_bars_custom_count], FNAME_LENGTH, "%s", key_val);
         x->scale_bars_custom_count++;
         return 0;
     } else if (strcmp(key, "scale_bar_col") == 0) {
         //! scale_bar_col - Colour to use for scale bars.
         x->scale_bar_colour = colour_from_string(key_val);
         return 0;
+    } else if (strcmp(key, "scale_bar_label_size") == 0) {
+        //! scale_bar_label_size - Relative font size to use for the labels on scale bars. This is applied in
+        //! addition to <label_font_size_scaling>, which scales all labels. Default: 1.
+        CHECK_VALUE_NUMERIC("scale_bar_label_size")
+        x->scale_bar_label_size = key_val_num;
+        return 0;
     } else if (strcmp(key, "font_family") == 0) {
         //! font_family - The font family to use when rendering all text labels.
-        strcpy(x->font_family, key_val);
+        snprintf(x->font_family, sizeof(x->font_family), "%s", key_val);
         return 0;
     } else if (strcmp(key, "great_circle_line_width") == 0) {
         //! great_circle_line_width - Line width to use when marking great circles on the sky (e.g. the equator
@@ -1533,7 +1678,10 @@ int read_configuration_file(const char *filename, const int iteration_depth,
         const int status = process_configuration_file_line(line, filename, iteration_depth,
                                                            file_line_number, got_chart, chart_defaults,
                                                            this_chart_config, settings_destination);
-        if (status) return 1;
+        if (status) {
+            if (filename != NULL) fclose(infile);
+            return 1;
+        }
     }
 
     // If we're reading from a file on disk, close the file handle

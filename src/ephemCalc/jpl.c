@@ -1,7 +1,7 @@
 // jpl.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,23 +16,22 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <gsl/gsl_math.h>
 #include <gsl/gsl_const_mksa.h>
 
 #include "coreUtils/asciiDouble.h"
+#include "coreUtils/binaryCache.h"
 #include "coreUtils/errorReport.h"
 #include "coreUtils/strConstants.h"
-
-#include "listTools/ltDict.h"
-#include "listTools/ltMemory.h"
 
 #include "alias.h"
 #include "jpl.h"
@@ -72,9 +71,6 @@ static int JPL_EphemArrayLen = 0;
 const int JPL_ShapeData_width = 15;
 const int JPL_ShapeData_height = 3;
 static int *JPL_ShapeData = NULL;
-
-//! The metadata variables about the ephemeris, defined in GROUP 1040/1041
-static dict *JPL_EphemVars = NULL;
 
 //! The number of blocks needed to go from EphemStart to EphemEnd at step size EphemStep
 static int JPL_EphemArrayRecords = 0;
@@ -154,7 +150,6 @@ void jpl_setEphemerisNumber(const int de_number) {
     JPL_EphemStep = 0;
     JPL_EphemArrayLen = 0;
     JPL_ShapeData = NULL;
-    JPL_EphemVars = NULL;
     JPL_EphemArrayRecords = 0;
     JPL_EphemData_offset = -1;
     JPL_EphemFile = NULL;
@@ -264,7 +259,10 @@ void jpl_dumpBinaryData() {
         sprintf(msg, "Dumping binary data to file <%s>.", fname);
         ephem_log(msg);
     }
-    output = fopen(fname, "w");
+    // Write to a temporary file, which is atomically moved into place once complete
+    char tmp_fname[FNAME_LENGTH];
+    binary_cache_tmp_filename(fname, tmp_fname, FNAME_LENGTH);
+    output = fopen(tmp_fname, "w");
     if (output == NULL) return; // FAIL
     fwrite((void *) &JPL_EphemStart, sizeof(double), 1, output);
     fwrite((void *) &JPL_EphemEnd, sizeof(double), 1, output);
@@ -274,7 +272,10 @@ void jpl_dumpBinaryData() {
     fwrite((void *) &JPL_EphemArrayRecords, sizeof(int), 1, output);
     fwrite((void *) JPL_ShapeData, sizeof(int), JPL_ShapeData_width * JPL_ShapeData_height, output);
     fwrite((void *) JPL_EphemData, sizeof(double), JPL_EphemArrayLen * JPL_EphemArrayRecords, output);
-    fclose(output);
+    if ((fclose(output) != 0) || (binary_cache_commit(fname) != 0)) {
+        unlink(tmp_fname);
+        return; // FAIL
+    }
     if (DEBUG) {
         char msg[LSTR_LENGTH];
         snprintf(msg, FNAME_LENGTH, "Data successfully dumped.");
@@ -303,11 +304,22 @@ void jpl_readAsciiData() {
     long pos_1070 = 0; // The current write position in the array <JPL_EphemData>
     int count_ephem_data_this_block = 0; // Count the floating point numbers we've read in the current ephemeris block
     double *var_val = NULL; // Array of doubles for holding the values of the metadata variables in GROUP 1040/1041
+    int au_index = -1; // The position of the variable "AU" (the astronomical unit) within <var_val>
     double jd_expected_next = 0; // The Julian Day number expected at the start of the next ephemeris data block
 
     // Try and read the ephemeris from binary files. Only proceed with parsing the original files if binary files
     // don't exist.
     if (jpl_readBinaryData() == 0) return;
+
+    // Take a lock, so that only one process regenerates the binary file at once. If another process is already
+    // doing so, this exits with a fatal error.
+    const int lock_fd = binary_cache_lock(jpl_ephem_filename);
+
+    // Another process may have finished regenerating the binary file between our check and taking the lock
+    if (jpl_readBinaryData() == 0) {
+        binary_cache_unlock(lock_fd);
+        return;
+    }
 
     // Logging message to report that we are parsing the DE4xx files
     if (DEBUG) {
@@ -326,7 +338,8 @@ void jpl_readAsciiData() {
             if (input != NULL) fclose(input);
 
             // If we've reached the end of the time span of DE4xx, we're finished
-            if (year >= JPL_ASCII_last) break;
+            // NB: The file we are about to open is the one before <year>, since <fname> was set on the previous iteration
+            if (year > JPL_ASCII_last) break;
 
             // If we've not started reading yet, start at the beginning, otherwise advance N years
             if (year == -999999) year = JPL_ASCII_first;
@@ -397,13 +410,9 @@ void jpl_readAsciiData() {
             }
 
             if (state == 1040) {
-                // Entering group 1040, which defines a number of variables
-                // Before we start, we create an associative array to put them in
-                JPL_EphemVars = dictInit(HASHSIZE_SMALL);
-                if (JPL_EphemVars == NULL) {
-                    ephem_fatal(__FILE__, __LINE__, "Malloc fail.");
-                    exit(1);
-                }
+                // Entering group 1040, which defines a number of variables. We only need the value of the variable
+                // "AU", so we record its position in the list of variables, and look up its value in GROUP 1041.
+                au_index = -1;
             } else if (state == 1050) {
                 // Entering group 1050, which defines the shape array
                 // Before we start we need to allocate storage for the 15x3 shape array
@@ -422,9 +431,16 @@ void jpl_readAsciiData() {
                 // Before we start we need to allocate storage for the data
 
                 // Transfer the value of the variable "AU" from the quantities defined in GROUP 1041, to <JPL_AU>
-                const double *dptr;
-                dictLookup(JPL_EphemVars, "AU", NULL, (void *) &dptr); // astronomical unit, measured in km
-                JPL_AU = *dptr;
+                // (astronomical unit, measured in km)
+                if ((var_val == NULL) || (au_index < 0) || (au_index >= pos_1041)) {
+                    ephem_fatal(__FILE__, __LINE__, "Ephemeris header does not define the variable AU.");
+                    exit(1);
+                }
+                JPL_AU = var_val[au_index];
+
+                // We no longer need the values of the other metadata variables
+                free(var_val);
+                var_val = NULL;
                 if (DEBUG) {
                     char msg[LSTR_LENGTH];
                     snprintf(msg, FNAME_LENGTH, "Astronomical unit = %.1f km.", JPL_AU);
@@ -453,7 +469,8 @@ void jpl_readAsciiData() {
         }
 
         if (state == 1010) {
-            // Group 1010 defines the name of the ephemeris, and the start and end dates. We have already hard-coded these
+            // Group 1010 defines the name of the ephemeris, and the start and end dates. We have already
+            // hard-coded these
             continue;
         } else if (state == 1030) {
             // Group 1030 has three numbers: the start and end Julian day numbers, and the step size (32 days)
@@ -479,7 +496,7 @@ void jpl_readAsciiData() {
             if (first) {
                 first = 0;
                 var_dict_len = (int) get_float(line, NULL);
-                var_val = (double *) lt_malloc(var_dict_len * sizeof(double));
+                var_val = (double *) malloc(var_dict_len * sizeof(double));
                 if (var_val == NULL) {
                     ephem_fatal(__FILE__, __LINE__, "Malloc fail.");
                     exit(1);
@@ -502,7 +519,8 @@ void jpl_readAsciiData() {
                 }
                 for (i = 0; line_ptr[i] > ' '; i++) key[i] = line_ptr[i];
                 key[i] = '\0';
-                dictAppendPtr(JPL_EphemVars, key, var_val + (pos_1040++), 0, 0, DATATYPE_VOID);
+                if (strcmp(key, "AU") == 0) au_index = pos_1040;
+                pos_1040++;
                 line_ptr = next_word(line_ptr);
             }
         } else if (state == 1041) {
@@ -671,6 +689,9 @@ void jpl_readAsciiData() {
         ephem_log(msg);
     }
 
+    // Free the values of the metadata variables, if we did not reach GROUP 1070 where they are freed
+    free(var_val);
+
     // Now that we've parsed the text-based DE4xx files that we downloaded, we dump the data in binary format
     jpl_dumpBinaryData();
 
@@ -683,6 +704,9 @@ void jpl_readAsciiData() {
 
     // Open file pointer to version on disk
     jpl_readBinaryData();
+
+    // Release lock
+    binary_cache_unlock(lock_fd);
 }
 
 //! chebyshev - Evaluate a Chebyshev polynomial
@@ -935,11 +959,27 @@ void jpl_computeEphemeris(int bodyId, const double jd, double *x, double *y, dou
         *z = sun_pos_z;
     }
 
-    // If the user's query was about the Moon, we already know that position too
+    // If the user's query was about the Moon, we need its position at the time the light left it
     else if (is_moon) {
-        *x = moon_pos_x + earth_pos_x;
-        *y = moon_pos_y + earth_pos_y;
-        *z = moon_pos_z + earth_pos_z;
+        // Look up the Moon's position, taking light travel time into account. The Earth moves by ~39 km in the ~1.3
+        // seconds that light takes to reach us from the Moon, and so the displacement of the Moon due to light travel
+        // time almost exactly cancels the ~20 arcsecond displacement due to aberration, which is applied below. If we
+        // neglected light travel time here, the Moon would be displaced by ~20 arcseconds.
+
+        // Calculate light travel time
+        const double distance = gsl_hypot3(moon_pos_x, moon_pos_y, moon_pos_z); // AU
+        const double light_travel_time = distance * GSL_CONST_MKSA_ASTRONOMICAL_UNIT / GSL_CONST_MKSA_SPEED_OF_LIGHT;
+        const double jd_emission = jd - light_travel_time / 86400;
+
+        // Look up the positions of the Earth-Moon centre of mass, and of the Moon relative to the Earth, at the time
+        // the light left the Moon
+        double emb_x, emb_y, emb_z, moon_x, moon_y, moon_z;
+        jpl_computeXYZ(2, jd_emission, &emb_x, &emb_y, &emb_z);
+        jpl_computeXYZ(9, jd_emission, &moon_x, &moon_y, &moon_z);
+
+        *x = emb_x + (1 - moon_earth_mass_ratio) * moon_x;
+        *y = emb_y + (1 - moon_earth_mass_ratio) * moon_y;
+        *z = emb_z + (1 - moon_earth_mass_ratio) * moon_z;
     }
 
     // Otherwise we need to query DE4xx for the particular object the user was looking for,
@@ -967,37 +1007,30 @@ void jpl_computeEphemeris(int bodyId, const double jd, double *x, double *y, dou
     earth_pos_y_future = EMY_future - moon_earth_mass_ratio * moon_pos_y_future;
     earth_pos_z_future = EMZ_future - moon_earth_mass_ratio * moon_pos_z_future;
 
-    // Equation (7.118) of the Explanatory Supplement - correct for aberration
-    if (!is_earth) {
-        const double u1[3] = {
-            *x - earth_pos_x,
-            *y - earth_pos_y,
-            *z - earth_pos_z
-        };
-        const double u1_mag = gsl_hypot3(u1[0], u1[1], u1[2]);
-        const double u[3] = {u1[0] / u1_mag, u1[1] / u1_mag, u1[2] / u1_mag};
-        const double eb_dot[3] = {
-            earth_pos_x_future - earth_pos_x,
-            earth_pos_y_future - earth_pos_y,
-            earth_pos_z_future - earth_pos_z
-        };
+    // Speed of light in AU per time step
+    const double c = GSL_CONST_MKSA_SPEED_OF_LIGHT / GSL_CONST_MKSA_ASTRONOMICAL_UNIT * eb_dot_timestep_sec;
 
-        // Speed of light in AU per time step
-        const double c = GSL_CONST_MKSA_SPEED_OF_LIGHT / GSL_CONST_MKSA_ASTRONOMICAL_UNIT * eb_dot_timestep_sec;
-        const double V[3] = {eb_dot[0] / c, eb_dot[1] / c, eb_dot[2] / c};
-        const double V_mag = gsl_hypot3(V[0], V[1], V[2]);
-        const double beta = sqrt(1 - gsl_pow_2(V_mag));
-        const double f1 = u[0] * V[0] + u[1] * V[1] + u[2] * V[2];
-        const double f2 = 1 + f1 / (1 + beta);
+    // Velocity of the Earth, as a fraction of the speed of light
+    const double earth_velocity[3] = {
+            (earth_pos_x_future - earth_pos_x) / c,
+            (earth_pos_y_future - earth_pos_y) / c,
+            (earth_pos_z_future - earth_pos_z) / c
+    };
 
-        // Correct for aberration
-        *x = earth_pos_x + (beta * u1[0] + f2 * u1_mag * V[0]) / (1 + f1);
-        *y = earth_pos_y + (beta * u1[1] + f2 * u1_mag * V[1]) / (1 + f1);
-        *z = earth_pos_z + (beta * u1[2] + f2 * u1_mag * V[2]) / (1 + f1);
-    }
+    // Correct the positions of the object and the Sun for aberration
+    const double pos_earth[3] = {earth_pos_x, earth_pos_y, earth_pos_z};
+    const double pos_sun[3] = {sun_pos_x, sun_pos_y, sun_pos_z};
+    const double pos_object[3] = {*x, *y, *z};
+    double pos_sun_apparent[3], pos_object_apparent[3] = {*x, *y, *z};
+    correct_for_aberration(pos_sun, pos_earth, earth_velocity, pos_sun_apparent);
+    if (!is_earth) correct_for_aberration(pos_object, pos_earth, earth_velocity, pos_object_apparent);
+
+    *x = pos_object_apparent[0];
+    *y = pos_object_apparent[1];
+    *z = pos_object_apparent[2];
 
     // Populate other quantities, like the brightness, RA and Dec of the object, based on its XYZ position
-    magnitudeEstimate(bodyId, *x, *y, *z, earth_pos_x, earth_pos_y, earth_pos_z, sun_pos_x, sun_pos_y, sun_pos_z, ra,
+    magnitudeEstimate(bodyId, pos_object, pos_object_apparent, pos_earth, pos_sun, pos_sun_apparent, ra,
                       dec, mag, phase, angSize, phySize,
                       albedo, sunDist, earthDist, sunAngDist, theta_eso, eclipticLongitude, eclipticLatitude,
                       eclipticDistance, ra_dec_epoch, jd,

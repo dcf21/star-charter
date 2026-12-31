@@ -1,7 +1,7 @@
 // stars.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,28 +16,38 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <unistd.h>
+#include <sys/stat.h>
 
 #include <gsl/gsl_math.h>
 
 #include "astroGraphics/starListReader.h"
 #include "coreUtils/asciiDouble.h"
+#include "coreUtils/binaryCache.h"
 #include "coreUtils/errorReport.h"
 #include "mathsTools/precession.h"
 #include "mathsTools/projection.h"
+#include "mathsTools/sphericalTrig.h"
 #include "settings/chart_config.h"
 
 // Length of buffer used for manipulating object names
 #define BUFLEN 1020
 
 // Binary file format version number
-const int binary_format_version = 3;
+const int binary_format_version = 5;
+
+// Conversion factor from milliarcseconds to radians
+#define MAS_TO_RADIANS (M_PI / 180. / 3600. / 1000.)
+
+// Length of a Julian year, in days
+#define JULIAN_YEAR 365.25
 
 // Filenames
 const char *ascii_star_catalogue = SRCDIR "../data_generated/star_catalogue_merged/star_charter_stars.dat.gz";
@@ -54,26 +64,60 @@ tiling_level_definition object_tilings[] = {{6.5,  1,  1},
 };
 
 
-//! open_binary_star_catalogue - Open the binary catalogue listing all the stars (for reading)
-//! \return - File handle
-FILE *open_binary_star_catalogue() {
+//! open_binary_star_catalogue_if_current - Open the binary catalogue listing all the stars, but only if it exists,
+//! has the correct format version, and is newer than the ASCII catalogue it was generated from.
+//! \return - File handle, or NULL if the binary catalogue needs regenerating
+static FILE *open_binary_star_catalogue_if_current() {
     // Open the binary catalogue listing all the stars
     FILE *file = fopen(binary_star_catalogue, "r");
 
     // If binary file was opened, check the version number is correct
     if (file != NULL) {
-        int version_number;
-        fread(&version_number, sizeof(int), 1, file);
-        if (version_number != binary_format_version) {
+        int version_number = -1;
+        if ((fread(&version_number, sizeof(int), 1, file) != 1) || (version_number != binary_format_version)) {
             fclose(file);
             file = NULL;
         }
     }
 
+    // If the ASCII catalogue has been regenerated since the binary file was made, the binary file is stale
+    if (file != NULL) {
+        struct stat ascii_stat, binary_stat;
+        if ((stat(ascii_star_catalogue, &ascii_stat) == 0) && (stat(binary_star_catalogue, &binary_stat) == 0) &&
+            (ascii_stat.st_mtime > binary_stat.st_mtime)) {
+            fclose(file);
+            file = NULL;
+        }
+    }
+
+    return file;
+}
+
+//! open_binary_star_catalogue - Open the binary catalogue listing all the stars (for reading). If it is missing or
+//! stale, regenerate it from the ASCII catalogue. Only one process may regenerate it at a time: any other process
+//! which finds the binary catalogue unusable while a regeneration is in progress exits immediately with an error,
+//! rather than starting a second (slow, memory-hungry) regeneration of its own.
+//! \return - File handle
+FILE *open_binary_star_catalogue() {
+    FILE *file = open_binary_star_catalogue_if_current();
+
     // If binary file did not open successfully, recreate it from the ASCII catalogue
     if (file == NULL) {
-        star_list_to_binary();
-        file = fopen(binary_star_catalogue, "r");
+        // Take a lock, so that only one process regenerates the catalogue at once. If another process is already
+        // doing so, or this process cannot write the catalogue, this exits immediately with a fatal error.
+        const int lock_fd = binary_cache_lock(binary_star_catalogue);
+
+        // Another process may have finished regenerating the catalogue between our check and taking the lock
+        file = open_binary_star_catalogue_if_current();
+
+        if (file == NULL) {
+            star_list_to_binary();
+            file = open_binary_star_catalogue_if_current();
+        }
+
+        // Release lock
+        binary_cache_unlock(lock_fd);
+
         if (file == NULL) stch_fatal(__FILE__, __LINE__, "Could not open binary star catalogue for reading");
     }
 
@@ -135,61 +179,87 @@ void free_binary_star_catalogue_headers(tiling_information *tiles) {
     }
 }
 
-//! test_if_tile_in_field_of_view - Test if a particular tile is visible within the field of view of a chart
+//! find_field_of_view_circle - Find a circle on the sky, centred on the middle of a star chart, which is large enough to
+//! enclose everything that the chart shows. This is used to work out which tiles of the star catalogue we need to read.
 //! \param [in] s - The chart we are determining field of view for
+//! \return - The circle which encloses the chart's field of view
+field_of_view_circle find_field_of_view_circle(const chart_config *s) {
+    // If anything goes wrong below, then we enclose the whole sky
+    const field_of_view_circle whole_sky = {0, 0, M_PI};
+
+    // Find the point on the sky at the centre of the chart, in J2000.0 coordinates
+    field_of_view_circle output = {0, 0, 0};
+    inv_plane_project(&output.ra, &output.dec, epoch_j2000, s, (s->x_min + s->x_max) / 2, (s->y_min + s->y_max) / 2);
+    if ((!gsl_finite(output.ra)) || (!gsl_finite(output.dec))) return whole_sky;
+
+    // Walk around the edge of the chart, and find the point which is furthest from the centre
+    const int steps_per_side = 64;
+    const double corners[5][2] = {
+        {s->x_min, s->y_min}, {s->x_max, s->y_min}, {s->x_max, s->y_max}, {s->x_min, s->y_max}, {s->x_min, s->y_min}
+    };
+    double ra_previous = 0, dec_previous = 0, longest_step = 0;
+
+    for (int side = 0; side < 4; side++)
+        for (int step = 0; step <= steps_per_side; step++) {
+            const double fraction = step / (double) steps_per_side;
+            const double x = corners[side][0] * (1 - fraction) + corners[side + 1][0] * fraction;
+            const double y = corners[side][1] * (1 - fraction) + corners[side + 1][1] * fraction;
+
+            // If any part of the edge of the chart lies off the edge of the sky, then the chart may show a whole hemisphere
+            double ra, dec;
+            inv_plane_project(&ra, &dec, epoch_j2000, s, x, y);
+            if ((!gsl_finite(ra)) || (!gsl_finite(dec))) return whole_sky;
+
+            output.radius = gsl_max(output.radius, angDist_RADec(output.ra, output.dec, ra, dec));
+
+            // Keep track of the greatest distance between neighbouring points on the edge of the chart
+            if ((side > 0) || (step > 0)) {
+                longest_step = gsl_max(longest_step, angDist_RADec(ra_previous, dec_previous, ra, dec));
+            }
+            ra_previous = ra;
+            dec_previous = dec;
+        }
+
+    // The edge of the chart may bulge outwards between the points we have sampled
+    output.radius += longest_step / 2;
+
+    // Stars are filed in tiles according to their positions in J2000.0, but may have moved by the epoch of the chart
+    const double fastest_proper_motion = 10.5 / 3600 * M_PI / 180; // Radians per year; Barnard's Star
+    output.radius += fastest_proper_motion * fabs(s->julian_date_tt - epoch_j2000) / JULIAN_YEAR;
+
+    // If the chart shows more than a hemisphere, its edge doesn't tell us how much of the sky lies within it
+    if (!(output.radius < M_PI / 2)) return whole_sky;
+    return output;
+}
+
+//! test_if_tile_in_field_of_view - Test if a particular tile may be visible within the field of view of a chart. This
+//! errs on the side of including tiles which lie just outside the chart, but never rejects a tile which is visible.
+//! \param [in] fov - The circle which encloses the chart's field of view, from <find_field_of_view_circle>
 //! \param [in] level - Tiling level index
 //! \param [in] ra_index - The RA tile index within tiling level <level>
 //! \param [in] dec_index - The Dec tile index within tiling level <level>
 //! \return - Boolean flag indicating whether we need to plot stars from within this tile
-int test_if_tile_in_field_of_view(const chart_config *s, const int level, const int ra_index, const int dec_index) {
-    // Fetch the centre of the field-of-view in J2000 coordinates
-    double ra0_final_j2000, dec0_final_j2000;
-    ra_dec_switch_epoch(s->ra_dec_epoch, epoch_j2000, s->ra0_final, s->dec0_final, &ra0_final_j2000, &dec0_final_j2000);
-
-    // Does this tile's sky area fall within field of view?
+int test_if_tile_in_field_of_view(const field_of_view_circle *fov, const int level, const int ra_index,
+                                  const int dec_index) {
+    // Work out the sky area covered by this tile
     const double ra_min = ra_index * (2 * M_PI) / object_tilings[level].ra_bins;
     const double ra_max = ra_min + (2 * M_PI) / object_tilings[level].ra_bins;
     const double dec_min = (dec_index / (double) object_tilings[level].dec_bins - 0.5) * M_PI;
     const double dec_max = dec_min + M_PI / object_tilings[level].dec_bins;
 
-    // Does centre of field of view fall within this tile?
-    if ((ra0_final_j2000 >= ra_min) && (ra0_final_j2000 <= ra_max) &&
-        (dec0_final_j2000 >= dec_min) && (dec0_final_j2000 <= dec_max)) {
-        return 1;
-    }
+    // If this tile covers more than a hemisphere, then always include it
+    if (ra_max - ra_min >= M_PI) return 1;
 
-    // Do any of the corners of the field of view fall within this tile?
-    const int steps = 1;
-    for (int i = 0; i <= steps; i++)
-        for (int j = 0; j <= steps; j++) {
-            double ra, dec;
-            const double x = (i - 0.5) * s->wlin;
-            const double y = (j - 0.5) * s->aspect * s->wlin;
-            inv_plane_project(&ra, &dec, epoch_j2000, s, x, y);
+    // Find the radius of a circle, centred on the middle of this tile, which encloses the whole tile. For tiles less than
+    // a hemisphere across, the most distant point is always one of the corners.
+    const double ra_mid = (ra_min + ra_max) / 2;
+    const double dec_mid = (dec_min + dec_max) / 2;
+    const double tile_radius = gsl_max(angDist_RADec(ra_mid, dec_mid, ra_min, dec_min),
+                                       angDist_RADec(ra_mid, dec_mid, ra_min, dec_max));
 
-            // Does this corner fall within this tile?
-            if ((ra >= ra_min) && (ra <= ra_max) && (dec >= dec_min) && (dec <= dec_max)) return 1;
-        }
-
-    // Do any of the corners of this tile fall within the field of view?
-    for (int i = 0; i <= steps; i++)
-        for (int j = 0; j <= steps; j++) {
-            // Work out where tile-corner appears on chart
-            double x, y;
-            const double ra = (ra_min * (steps - i) + ra_max * i) / steps;
-            const double dec = (dec_min * (steps - i) + dec_max * i) / steps;
-            plane_project(&x, &y, s, ra, dec, epoch_j2000, 0);
-
-            // Include this tile if this corner falls inside the plot area
-            if (gsl_finite(x) && gsl_finite(y) &&
-                (x >= s->x_min) && (x <= s->x_max) &&
-                (y >= s->y_min) && (y <= s->y_max)) {
-                return 1;
-            }
-        }
-
-    // This tile is not within the field of view
-    return 0;
+    // This tile may be visible if the two circles overlap. Allow a small margin for rounding errors.
+    const double separation = angDist_RADec(ra_mid, dec_mid, fov->ra, fov->dec);
+    return separation <= fov->radius + tile_radius + 1e-6;
 }
 
 //! copy_name - Copy a string into a static character buffer where we can edit it.
@@ -226,6 +296,10 @@ static star_definition read_star_definition_from_ascii(const char *line) {
     scan = next_word(scan);
     sd.dec = get_float(scan, NULL) / 180. * M_PI;
     scan = next_word(scan);
+    sd.pm_ra = get_float(scan, NULL) * MAS_TO_RADIANS;
+    scan = next_word(scan);
+    sd.pm_dec = get_float(scan, NULL) * MAS_TO_RADIANS;
+    scan = next_word(scan);
     sd.mag = get_float(scan, NULL);
     scan = next_word(scan);
     sd.mag_bv = get_float(scan, NULL);
@@ -243,6 +317,22 @@ static star_definition read_star_definition_from_ascii(const char *line) {
     snprintf(sd.name4, sizeof(sd.name4), "%s", copy_name(scan)); // Catalogue designation of star
     scan = next_word(scan);
     snprintf(sd.name5, sizeof(sd.name5), "%s", copy_name(scan)); // Flamsteed number
+    scan = next_word(scan);
+
+    // Range of angular resolutions (arcsec) at which to draw this star, if it is part of a multiple-star system, and
+    // the magnitude of the outermost system it belongs to
+    sd.resolve_min = 0;
+    sd.resolve_max = 0;
+    sd.resolve_mag = sd.mag;
+    if (*scan != '\0') {
+        sd.resolve_min = get_float(scan, NULL) / 3600. * M_PI / 180.;
+        scan = next_word(scan);
+    }
+    if (*scan != '\0') {
+        sd.resolve_max = get_float(scan, NULL) / 3600. * M_PI / 180.;
+        scan = next_word(scan);
+    }
+    if (*scan != '\0') sd.resolve_mag = get_float(scan, NULL);
 
     return sd;
 }
@@ -291,6 +381,14 @@ void star_list_to_binary() {
         tiles.tile_info[i].star_count = 0;
     }
 
+    // Open the output file before doing anything slow, so that we fail fast if it is not writable. We write to a
+    // temporary file, and rename it into place only once it is complete, so that no other process ever sees a
+    // partially-written catalogue.
+    char tmp_filename[FNAME_LENGTH];
+    binary_cache_tmp_filename(binary_star_catalogue, tmp_filename, FNAME_LENGTH);
+    FILE *out = fopen(tmp_filename, "wb");
+    if (out == NULL) stch_fatal(__FILE__, __LINE__, "Could not open binary star catalogue for output");
+
     // Cycle through input data file and count how many stars fall into each bin
     char cmd[FNAME_LENGTH];
     sprintf(cmd, "zcat %s", ascii_star_catalogue);
@@ -330,10 +428,6 @@ void star_list_to_binary() {
         tiles.tile_info[i].file_position = total_star_count;
         total_star_count += tiles.tile_info[i].star_count;
     }
-
-    // Start writing binary output file
-    FILE *out = fopen(binary_star_catalogue, "wb");
-    if (out == NULL) stch_fatal(__FILE__, __LINE__, "Could not open binary star catalogue for output");
 
     // Write header information to binary file
     write_binary_star_catalogue_headers(&tiles, out);
@@ -390,10 +484,83 @@ void star_list_to_binary() {
         pclose(in);
     }
 
-    // Close output binary data file
-    fclose(out);
+    // Close output binary data file, and atomically move it into place
+    if ((fclose(out) != 0) || (binary_cache_commit(binary_star_catalogue) != 0)) {
+        unlink(tmp_filename);
+        stch_fatal(__FILE__, __LINE__, "Could not write binary star catalogue");
+    }
 
     // Free up the temporary arrays we used
     free_binary_star_catalogue_headers(&tiles);
     free(stars_written);
 }
+
+//! proper_motion_propagate - Calculate the position of a star at a given epoch, taking account of its proper motion.
+//! The star is moved along a great circle at a constant angular rate. Radial velocities are not available, so we
+//! neglect perspective acceleration, which is only significant for a handful of nearby stars over millennia.
+//! \param [in] ra - Right ascension of star at epoch J2000.0; radians; J2000.0 equinox
+//! \param [in] dec - Declination of star at epoch J2000.0; radians; J2000.0 equinox
+//! \param [in] pm_ra - Proper motion, mu_alpha * cos(delta); radians per Julian year
+//! \param [in] pm_dec - Proper motion, mu_delta; radians per Julian year
+//! \param [in] julian_date_tt - The epoch at which to calculate the star's position (Julian date; TT)
+//! \param [out] ra_out - Right ascension of star at requested epoch; radians; J2000.0 equinox
+//! \param [out] dec_out - Declination of star at requested epoch; radians; J2000.0 equinox
+void proper_motion_propagate(const double ra, const double dec, const double pm_ra, const double pm_dec,
+                             const double julian_date_tt, double *ra_out, double *dec_out) {
+    // Total proper motion of this star (radians per Julian year)
+    const double pm_total = hypot(pm_ra, pm_dec);
+
+    // Angular distance this star moves between J2000.0 and the requested epoch
+    const double years = (julian_date_tt - epoch_j2000) / JULIAN_YEAR;
+    const double theta = pm_total * years;
+
+    if ((!gsl_finite(theta)) || (theta == 0)) {
+        *ra_out = ra;
+        *dec_out = dec;
+        return;
+    }
+
+    const double sin_ra = sin(ra), cos_ra = cos(ra);
+    const double sin_dec = sin(dec), cos_dec = cos(dec);
+
+    // Unit vector pointing to the star, and unit vectors in the direction of increasing RA and Dec
+    const double p[3] = {cos_dec * cos_ra, cos_dec * sin_ra, sin_dec};
+    const double e_ra[3] = {-sin_ra, cos_ra, 0};
+    const double e_dec[3] = {-sin_dec * cos_ra, -sin_dec * sin_ra, cos_dec};
+
+    // Rotate star along the great circle in the direction of its proper motion
+    const double cos_theta = cos(theta), sin_theta = sin(theta);
+    double q[3];
+    for (int i = 0; i < 3; i++) {
+        const double u = (pm_ra * e_ra[i] + pm_dec * e_dec[i]) / pm_total;
+        q[i] = p[i] * cos_theta + u * sin_theta;
+    }
+
+    double ra_new = atan2(q[1], q[0]);
+    if (ra_new < 0) ra_new += 2 * M_PI;
+    *ra_out = ra_new;
+    *dec_out = asin(gsl_max(-1, gsl_min(1, q[2])));
+}
+
+//! star_position_at_epoch - Calculate the position of a star at a given epoch, taking account of its proper motion.
+//! \param [in] sd - The star_definition for this star, with a position at epoch J2000.0
+//! \param [in] julian_date_tt - The epoch at which to calculate the star's position (Julian date; TT)
+//! \param [out] ra_out - Right ascension of star at requested epoch; radians; J2000.0 equinox
+//! \param [out] dec_out - Declination of star at requested epoch; radians; J2000.0 equinox
+void star_position_at_epoch(const star_definition *sd, const double julian_date_tt,
+                            double *ra_out, double *dec_out) {
+    proper_motion_propagate(sd->ra, sd->dec, sd->pm_ra, sd->pm_dec, julian_date_tt, ra_out, dec_out);
+}
+
+//! read_star_from_binary_catalogue - Read the next star from the binary star catalogue, and move it to its position
+//! at the epoch of the star chart, taking account of its proper motion.
+//! \param [in] file - File handle for the binary star catalogue, positioned at the start of a star record
+//! \param [in] s - The chart we are drawing; its field <julian_date_tt> sets the epoch of the stars' positions
+//! \param [out] sd - The star_definition we have read, with <ra> and <dec> at the chart's epoch
+//! \return - Zero on success; nonzero if the read failed
+int read_star_from_binary_catalogue(FILE *file, const chart_config *s, star_definition *sd) {
+    if (fread(sd, sizeof(star_definition), 1, file) != 1) return 1;
+    star_position_at_epoch(sd, s->julian_date_tt, &sd->ra, &sd->dec);
+    return 0;
+}
+

@@ -1,7 +1,7 @@
 # Configuration options for a dark-background colour scheme
 #
 # -------------------------------------------------
-# Copyright 2015-2026 Dominic Ford
+# Copyright 2015-2027 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -16,7 +16,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+# along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 # -------------------------------------------------
 
 constellation_stick_col=0,0.4,0

@@ -67,3 +67,7 @@ eggs/
 /data_generated/deep_sky_merged_catalogue/*.dat
 /data_generated/deep_sky_merged_catalogue/*.txt
 
+
+# Lock and temporary files used while regenerating binary data files
+*.bin.lock
+*.bin.tmp

@@ -1,7 +1,7 @@
 // deepSkyOutlines.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -100,6 +100,12 @@ void plot_deep_sky_outlines(const chart_config *s, const cairo_page *page) {
                 // Ignore comment lines
                 if (line[0] != 'l') continue;
 
+                // Check for buffer overrun before writing
+                if (point_counter >= max_points) {
+                    stch_fatal(__FILE__, __LINE__, "Exceeded maximum number of points in deep sky object outline");
+                    exit(1);
+                }
+
                 // Extract data from line
                 line_ptr = next_word(line_ptr);
                 continuous[point_counter] = (line_ptr[0] == '+');
@@ -141,6 +147,9 @@ void plot_deep_sky_outlines(const chart_config *s, const cairo_page *page) {
                 point_counter++;
             }
 
+            // Close outline file
+            fclose(file);
+
             // If this object has been rejected, ignore it
             if (reject_object) continue;
 
@@ -172,9 +181,6 @@ void plot_deep_sky_outlines(const chart_config *s, const cairo_page *page) {
             if (line_point_counter > 0) {
                 close_dso_outline(s);
             }
-
-            // Close outline file
-            fclose(file);
         }
         globfree(&g);
     }

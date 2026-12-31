@@ -3,7 +3,7 @@
 # dataFetch.py
 #
 # -------------------------------------------------
-# Copyright 2015-2026 Dominic Ford
+# Copyright 2015-2027 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -228,6 +228,8 @@ def fetch_required_files(refresh: bool = False, never_refresh: bool = False,
         },
 
         # Definitions of constellation boundaries
+        # These are not downloaded. We use the copy of this file which is stored in the git repository, since the new
+        # version on the CDS website is broken, and we have corrected the boundary between Ursa Minor and Cepheus.
         #       {
         #           'url': 'https://cdsarc.cds.unistra.fr/ftp/VI/49/bound_20.dat.gz',
         #           'destination': 'data/constellations/downloads/boundaries.dat',

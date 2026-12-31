@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.6)
 project(starcharter)
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -Wall -fopenmp -std=c99 -I${CMAKE_SOURCE_DIR}/src -D SRCDIR='\"${CMAKE_SOURCE_DIR}/src\"' -D DCFVERSION='\"11.0\"' -D DEBUG=1 -D MEMDEBUG1=0 -D MEMDEBUG2=0")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -Wall -fopenmp -std=gnu99 -I${CMAKE_SOURCE_DIR}/src -D SRCDIR='\"${CMAKE_SOURCE_DIR}/src/\"' -D DCFVERSION='\"11.0\"' -D DEBUG=1 -D MEMDEBUG1=0 -D MEMDEBUG2=0")
 
 set(SOURCE_FILES
         src/argparse/argparse.c
@@ -42,6 +42,8 @@ set(SOURCE_FILES
         src/astroGraphics/zenith.h
         src/coreUtils/asciiDouble.c
         src/coreUtils/asciiDouble.h
+        src/coreUtils/binaryCache.c
+        src/coreUtils/binaryCache.h
         src/coreUtils/errorReport.c
         src/coreUtils/errorReport.h
         src/coreUtils/makeRasters.c
@@ -54,16 +56,11 @@ set(SOURCE_FILES
         src/ephemCalc/jpl.h
         src/ephemCalc/magnitudeEstimate.c
         src/ephemCalc/magnitudeEstimate.h
+        src/ephemCalc/meeus.c
+        src/ephemCalc/meeus.h
+        src/ephemCalc/meeus_vsop87.h
         src/ephemCalc/orbitalElements.c
         src/ephemCalc/orbitalElements.h
-        src/listTools/ltDict.c
-        src/listTools/ltDict.h
-        src/listTools/ltList.c
-        src/listTools/ltList.h
-        src/listTools/ltMemory.c
-        src/listTools/ltMemory.h
-        src/listTools/ltStringProc.c
-        src/listTools/ltStringProc.h
         src/mathsTools/deltaT.c
         src/mathsTools/deltaT.h
         src/mathsTools/julianDate.c

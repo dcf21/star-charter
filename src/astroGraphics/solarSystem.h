@@ -1,7 +1,7 @@
 // solarSystem.h
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #ifndef SOLARSYSTEM_H
@@ -33,14 +33,15 @@ void solar_system_write_ephemeris_definitions(const char (*solar_system_ids)[N_T
 void draw_solar_system_object(chart_config *s, cairo_page *page, colour object_colour, colour label_colour,
                               double mag, double x, double y, int is_comet, double sun_pa,
                               const char *label, const double *priority_in, int must_display, int must_highlight,
+                              double label_size, int label_bold,
                               const int *possible_positions_in_count, const label_position *possible_positions_in);
 
 void draw_moon(chart_config *s, cairo_page *page, colour label_colour,
                double x, double y, double ra, double dec, double ang_size,
-               double julian_date, char *label);
+               double julian_date, char *label, int must_display);
 
 void draw_sun(chart_config *s, cairo_page *page, colour label_colour,
-              double x, double y, double ang_size, char *label);
+              double x, double y, double ang_size, char *label, int must_display);
 
 void plot_solar_system(chart_config *s, cairo_page *page);
 

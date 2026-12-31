@@ -1,7 +1,7 @@
 // greatCircles.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -175,7 +175,7 @@ void plot_ecliptic(chart_config *s, line_drawer *ld, cairo_page *page) {
     double lng_offset;
     {
         char err_text[LSTR_LENGTH];
-        int year, month, day, hour, minute, status;
+        int year, month, day, hour, minute, status = 0;
         double sec;
         inv_julian_day(displayed_jd, &year, &month, &day, &hour, &minute, &sec, &status, err_text);
         const double jd_new_year = julian_day(year, 1, 1, 0, 0, 0, &status, err_text);

@@ -3,7 +3,7 @@
 # dataFetch.py
 #
 # -------------------------------------------------
-# Copyright 2015-2026 Dominic Ford
+# Copyright 2015-2027 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -18,7 +18,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+# along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 # -------------------------------------------------
 
 """
@@ -30,7 +30,7 @@ import sys
 import logging
 
 
-def fetch_file(web_address, destination, force_refresh=False):
+def fetch_file(web_address: str, destination: str, force_refresh: bool = False) -> bool:
     """
     Download a file that we need, using wget.
 
@@ -70,20 +70,28 @@ def fetch_file(web_address, destination, force_refresh=False):
     return True
 
 
-def fetch_required_files():
+def fetch_required_files() -> None:
+    """
+    Download all of the data files required to build the constellation data.
+
+    :return:
+        None
+    """
     # List of the files we require
     required_files = [
         # Definitions of constellation boundaries
-        {
-            'url': 'http://cdsarc.u-strasbg.fr/ftp/VI/49/bound_20.dat',
-            'destination': 'downloads/boundaries.dat',
-            'force_refresh': False
-        },
-        {
-            'url': 'http://cdsarc.u-strasbg.fr/ftp/VI/49/ReadMe',
-            'destination': 'downloads/ReadMe',
-            'force_refresh': False
-        },
+        # These are not downloaded. We use the copy of this file which is stored in the git repository, since the new
+        # version on the CDS website is broken, and we have corrected the boundary between Ursa Minor and Cepheus.
+        #       {
+        #           'url': 'http://cdsarc.u-strasbg.fr/ftp/VI/49/bound_20.dat',
+        #           'destination': 'downloads/boundaries.dat',
+        #           'force_refresh': False
+        #       },
+        #       {
+        #           'url': 'http://cdsarc.u-strasbg.fr/ftp/VI/49/ReadMe',
+        #           'destination': 'downloads/ReadMe',
+        #           'force_refresh': False
+        #       },
 
         # Yale Bright Star Catalog
         {

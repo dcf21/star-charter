@@ -1,7 +1,7 @@
 // cairo_page.h
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,14 +16,37 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #ifndef CAIRO_PAGE_H
 #define CAIRO_PAGE_H 1
 
-#include "listTools/ltList.h"
 #include "settings/chart_config.h"
+
+//! The maximum length of the text of a label on one of the axes of a star chart
+#define AXIS_TICK_TEXT_LENGTH 256
+
+//! A label to place on one of the axes around the edge of a star chart, such as the RA or Dec of a grid line
+typedef struct {
+    //! The position of the label along the axis (tangent plane coordinates; radians)
+    double position;
+
+    //! The text of the label
+    char text[AXIS_TICK_TEXT_LENGTH];
+} axis_tick;
+
+//! A list of the labels to place along one of the axes of a star chart, which grows as labels are added
+typedef struct {
+    //! Array of the labels in the list
+    axis_tick *items;
+
+    //! The number of labels in the list
+    int count;
+
+    //! The number of labels for which <items> has space
+    int capacity;
+} axis_tick_list;
 
 typedef struct {
     // The (x, y) position to label (tangent plane angular coordinates)
@@ -51,7 +74,7 @@ typedef struct {
     int possible_position_count;
     chart_config *s;
     colour colour;
-    const char *label;
+    char *label; // malloced copy of the label text, freed once the label has been rendered
     int multiple_labels;
     double font_size;
     int font_bold;
@@ -60,20 +83,30 @@ typedef struct {
     double extra_margin;
     double priority;
     int must_display; // Boolean: display this label even if it collides with others or goes off the edge of the plot
+    double tolerated_collision_cost; // If not displayed regardless, overlaps this costly are tolerated; see chart_label
+    double minor_collision_limit; // Overlaps this costly are accepted in preference to more distant positions
     int add_to_collision_map; // Boolean: add this label to the collision map, so later labels avoid it
     int buffer_index; // The order in which this label was buffered; used to sort labels with equal priority
 } label_buffer_item;
 
 typedef struct {
+    //! The extent of the region (star chart angular coordinates)
     double x_min, x_max, y_min, y_max;
+
+    //! The cost of a label overlapping this region. This is one for labels and most objects, but less for faint stars.
+    double weight;
 } exclusion_region;
 
 typedef struct {
+    //! The end points of the line segment (star chart angular coordinates)
     double x0, y0, x1, y1;
+
+    //! The cost of a label being struck through by this line, relative to overlapping a star or another label
+    double weight;
 } exclusion_line;
 
 typedef struct {
-    list *x_labels, *x2_labels, *y_labels, *y2_labels;
+    axis_tick_list x_labels, x2_labels, y_labels, y2_labels;
 
     label_buffer_item *labels_buffer;
     int labels_buffer_counter;
@@ -82,6 +115,12 @@ typedef struct {
     exclusion_line *exclusion_lines;
     int exclusion_line_counter;
 } cairo_page;
+
+void axis_tick_list_append(axis_tick_list *l, double position, const char *text);
+
+int chart_copyright_line_count(const chart_config *s);
+
+double chart_copyright_line_spacing(const chart_config *s);
 
 void cairo_init(cairo_page *p, chart_config *s);
 

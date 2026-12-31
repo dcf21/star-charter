@@ -1,7 +1,7 @@
 // constellations.h
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #ifndef CONSTELLATIONS_H
@@ -34,6 +34,8 @@ void plot_constellation_boundaries(const chart_config *s, line_drawer *ld);
 void plot_constellation_sticks(const chart_config *s, line_drawer *ld);
 
 void plot_constellation_names(chart_config *s, cairo_page *page);
+
+int constellation_object_may_be_labelled(const chart_config *s, double ra, double dec);
 
 #endif
 

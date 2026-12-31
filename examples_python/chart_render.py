@@ -26,7 +26,11 @@ class ChartRender:
     for manual editing and checking.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
+        """
+        Create a new chart renderer, with an empty set of chart settings.
+        """
+
         # Configure sensible logging defaults
         logging.basicConfig(level=logging.INFO,
                             stream=sys.stdout,
@@ -153,6 +157,8 @@ class ChartRender:
         """
         Run StarCharter to render the requested charts.
 
+        :param output_filename:
+            The filename of the graphical output file to produce (its extension determines the graphical format).
         :return:
             None
         """
@@ -245,7 +251,7 @@ class AnimationRender(ChartRender):
         # Generate animations using ImageMagick
         for index, output_stub in enumerate(self.output_filenames):
             output_filename: str = "{0:s}.gif".format(output_stub)
-            cmd: str = "convert -background white -alpha remove -alpha off -delay 25 -loop 0 {} {}".format(
+            cmd: str = "convert -background white -alpha remove -alpha off -delay 12 -loop 0 {} {}".format(
                 " ".join(frame_filenames[index]), output_filename
             )
             os.system(cmd)
@@ -258,7 +264,7 @@ class AnimationBuilder:
     containing the date and time.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         """
         Configure animation settings.
         """
@@ -321,14 +327,59 @@ class AnimationBuilder:
             # Produce a raster of JD timestamps, at fixed time step, with no constraint on preserving time/date
             return list(np.arange(self.epoch_start, self.epoch_end, self.epoch_step))
 
+    def year_string(self, year: int) -> str:
+        """
+        Render a year number for an animation frame title, in a format whose width is constant across all the frames
+        of the animation.
+
+        Titles are centred, so their width must not change from one frame to the next, or they jitter. Digits in the
+        default Ubuntu font all have the same width, so years are zero-padded to at least four digits, or to the
+        number of digits in the widest year of the animation, if more. Negative years use a true minus sign (U+2212),
+        which is also the width of a digit. If the animation spans year zero, then non-negative years are given a
+        plus sign, which is the same width again (ISO 8601 expanded style).
+
+        :param year:
+            The year number to render.
+        :return:
+            The year, as a string.
+        """
+        year_start: int = inv_julian_day(jd=self.epoch_start)[0]
+        year_end: int = inv_julian_day(jd=self.epoch_end)[0]
+        digits: int = max(4, len(str(abs(year_start))), len(str(abs(year_end))))
+
+        spans_year_zero: bool = year_start < 0 <= year_end
+        if year < 0:
+            sign: str = "\u2212"
+        elif spans_year_zero:
+            sign = "+"
+        else:
+            sign = ""
+
+        return "{:s}{:0{:d}d}".format(sign, abs(year), digits)
+
     def title_with_date(self, jd: float) -> str:
         """
         Render a title for each animation frame, with the date appended.
+
+        :param jd:
+            The Julian date of the animation frame.
+        :return:
+            The title string for the animation frame.
         """
         calendar_date: Tuple[int, int, int, int, int, float] = inv_julian_day(jd=jd)
+        return "{:s} on {:d} {:s} {:s}".format(self.title, calendar_date[2], month_name[calendar_date[1] - 1],
+                                               self.year_string(year=calendar_date[0]))
 
-        return "{:s} on {:d} {:s} {:04d}".format(self.title, calendar_date[2],
-                                                 month_name[calendar_date[1] - 1], calendar_date[0])
+    def title_with_year(self, jd: float) -> str:
+        """
+        Render a title for each animation frame, with the year appended.
+
+        :param jd:
+            The Julian date of the animation frame.
+        :return:
+            The title string for the animation frame.
+        """
+        return "{:s} in {:s}".format(self.title, self.year_string(year=inv_julian_day(jd=jd)[0]))
 
     def create_renderer(self) -> None:
         """

@@ -1,7 +1,7 @@
 // cairo_page.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -35,8 +35,6 @@
 #include "coreUtils/asciiDouble.h"
 #include "coreUtils/errorReport.h"
 
-#include "listTools/ltList.h"
-#include "listTools/ltMemory.h"
 
 #include "astroGraphics/ephemeris.h"
 
@@ -55,9 +53,68 @@
 #define DEG270  (270.*M_PI/180.)
 
 
+//! axis_tick_list_init - Initialise an empty list of the labels to place along one of the axes of a star chart
+//! \param [out] l - The list to initialise
+
+static void axis_tick_list_init(axis_tick_list *l) {
+    l->items = NULL;
+    l->count = 0;
+    l->capacity = 0;
+}
+
+//! axis_tick_list_append - Add a label to the list of the labels to place along one of the axes of a star chart
+//! \param [in|out] l - The list of labels to add to
+//! \param [in] position - The position of the label along the axis (tangent plane coordinates; radians)
+//! \param [in] text - The text of the label, which is copied into the list
+
+void axis_tick_list_append(axis_tick_list *l, const double position, const char *text) {
+    // Grow the list if it is full, doubling its size each time to keep the cost of growing it small
+    if (l->count >= l->capacity) {
+        const int new_capacity = (l->capacity > 0) ? (2 * l->capacity) : 16;
+        axis_tick *new_items = (axis_tick *) realloc(l->items, new_capacity * sizeof(axis_tick));
+        if (new_items == NULL) {
+            stch_fatal(__FILE__, __LINE__, "Malloc fail.");
+            exit(1);
+        }
+        l->items = new_items;
+        l->capacity = new_capacity;
+    }
+
+    l->items[l->count].position = position;
+    snprintf(l->items[l->count].text, AXIS_TICK_TEXT_LENGTH, "%s", text);
+    l->count++;
+}
+
+//! axis_tick_list_free - Free the storage used by a list of the labels to place along one of the axes of a chart
+//! \param [in|out] l - The list to free, which is left empty
+
+static void axis_tick_list_free(axis_tick_list *l) {
+    free(l->items);
+    axis_tick_list_init(l);
+}
+
 //! cairo_init - Initialise a cairo drawing surface to render a star chart onto
 //! \param [out] p - A structure describing the status of the drawing surface
 //! \param [in|out] s - Settings for the star chart we are to draw
+
+//! chart_copyright_line_count - The number of lines in the copyright text beneath the chart. The sequence "\\n" (a
+//! backslash followed by the letter n) in the copyright text starts a new line.
+//! \param [in] s - Settings for the star chart we are drawing
+//! \return - The number of lines of copyright text
+
+int chart_copyright_line_count(const chart_config *s) {
+    int count = 1;
+    for (const char *c = s->copyright; (c = strstr(c, "\\n")) != NULL; c += 2) count++;
+    return count;
+}
+
+//! chart_copyright_line_spacing - The vertical spacing of the lines of copyright text beneath the chart.
+//! \param [in] s - Settings for the star chart we are drawing
+//! \return - Line spacing (cm)
+
+double chart_copyright_line_spacing(const chart_config *s) {
+    return 0.42 * s->font_size;
+}
 
 void cairo_init(cairo_page *p, chart_config *s) {
 
@@ -97,10 +154,13 @@ void cairo_init(cairo_page *p, chart_config *s) {
 
     // Work out the bounding box of the canvas to draw the star chart onto
     const int have_title = strcmp(s->title, "") != 0;
-    s->canvas_offset_x = 1.6;
-    s->canvas_offset_y = have_title ? 1.4 : 0.7;
+    // If we're not writing coordinate labels around the edges of the chart, we don't need margins to hold them
+    s->canvas_offset_x = s->axis_tick_labels ? 1.6 : 0.2;
+    s->canvas_offset_y = have_title ? 1.4 : (s->axis_tick_labels ? 0.7 : 0.2);
+    s->canvas_tick_gap = (s->show_grid_lines && s->axis_tick_labels) ? 0.5 : 0;
     s->canvas_width = (s->width + 2 * s->canvas_offset_x) * s->cm;
-    s->canvas_height = (s->width * s->aspect + s->canvas_offset_y + 0.7 + (s->show_grid_lines ? 0.5 : 0)) * s->cm;
+    s->canvas_height = (s->width * s->aspect + s->canvas_offset_y + 0.7 + s->canvas_tick_gap +
+                        (chart_copyright_line_count(s) - 1) * chart_copyright_line_spacing(s)) * s->cm;
 
     // Add space to the bounding box for legend items which go beneath the star chart
     double legend_y_pos_left = 0;
@@ -183,25 +243,30 @@ void cairo_init(cairo_page *p, chart_config *s) {
     }
 
     // Initialise empty lists of labels we will put on the edges of the star chart
-    p->x_labels = listInit();
-    p->x2_labels = listInit();
-    p->y_labels = listInit();
-    p->y2_labels = listInit();
+    axis_tick_list_init(&p->x_labels);
+    axis_tick_list_init(&p->x2_labels);
+    axis_tick_list_init(&p->y_labels);
+    axis_tick_list_init(&p->y2_labels);
 
     // Create a buffer into which we write all the text labels we are to write
     // We buffer them in order that we can plot them in order of priority, not the order in which they are added to
     // the buffer. We remove any labels which cannot be printed without overlapping with other labels
-    p->labels_buffer = (label_buffer_item *) lt_malloc(MAX_LABELS * sizeof(label_buffer_item));
+    p->labels_buffer = (label_buffer_item *) malloc(MAX_LABELS * sizeof(label_buffer_item));
     p->labels_buffer_counter = 0;
 
     // A list of the rectangular outlines of all the labels we've already written, such that no future labels are
     // allowed in these regions.
-    p->exclusion_regions = (exclusion_region *) lt_malloc(MAX_EXCLUSION_REGIONS * sizeof(exclusion_region));
+    p->exclusion_regions = (exclusion_region *) malloc(MAX_EXCLUSION_REGIONS * sizeof(exclusion_region));
     p->exclusion_region_counter = 0;
 
     // A list of the line segments drawn on the chart which future labels are not allowed to overlap
-    p->exclusion_lines = (exclusion_line *) lt_malloc(MAX_EXCLUSION_LINES * sizeof(exclusion_line));
+    p->exclusion_lines = (exclusion_line *) malloc(MAX_EXCLUSION_LINES * sizeof(exclusion_line));
     p->exclusion_line_counter = 0;
+
+    if ((p->labels_buffer == NULL) || (p->exclusion_regions == NULL) || (p->exclusion_lines == NULL)) {
+        stch_fatal(__FILE__, __LINE__, "Malloc fail.");
+        exit(1);
+    }
 
     // Create a cairo drawing context
     s->cairo_draw = cairo_create(s->cairo_surface);
@@ -271,6 +336,7 @@ void plot_background_image(const chart_config *s) {
 
     // Destroy surface we created
     cairo_surface_finish(surface);
+    cairo_surface_destroy(surface);
 }
 
 //! move_to_next_page - When rendering a multi-page PDF, move to drawing the next page
@@ -303,7 +369,7 @@ void chart_edge_line_path(const chart_config *s, const double bleed_margin) {
                         (s->canvas_offset_x + bleed_margin) * s->cm,
                         (s->canvas_offset_y + bleed_margin) * s->cm,
                         (s->width - 2 * bleed_margin) * s->cm,
-                        (s->width * s->aspect - bleed_margin) * s->cm
+                        (s->width * s->aspect - 2 * bleed_margin) * s->cm
         );
     }
 }
@@ -357,19 +423,19 @@ void draw_chart_edging(cairo_page *p, chart_config *s) {
             chart_label(p, s, black, "N",
                         &(label_position)
                                 {-dh * sin(a), -dv * cos(a), 0, 0, 0, 0, -1},
-                        1, 0, 0, 2.5, 1, 0, 0, 1, 1, NULL);
+                        1, 0, 0, 2.5, 1, 0, 0, 1, 0, 0, 1, NULL);
             chart_label(p, s, black, "E",
                         &(label_position)
                                 {-dh * sin(a + DEG90), -dv * cos(a + DEG90), 0, 0, 0, 0, -1},
-                        1, 0, 0, 2.5, 1, 0, 0, 1, 1, NULL);
+                        1, 0, 0, 2.5, 1, 0, 0, 1, 0, 0, 1, NULL);
             chart_label(p, s, black, "S",
                         &(label_position)
                                 {-dh * sin(a + DEG180), -dv * cos(a + DEG180), 0, 0, 0, 0, 1},
-                        1, 0, 0, 2.5, 1, 0, 0, 1, 1, NULL);
+                        1, 0, 0, 2.5, 1, 0, 0, 1, 0, 0, 1, NULL);
             chart_label(p, s, black, "W",
                         &(label_position)
                                 {-dh * sin(a + DEG270), -dv * cos(a + DEG270), 0, 0, 0, 0, 1},
-                        1, 0, 0, 2.5, 1, 0, 0, 1, 1, NULL);
+                        1, 0, 0, 2.5, 1, 0, 0, 1, 0, 0, 1, NULL);
         }
 
     } else {
@@ -391,7 +457,7 @@ void draw_chart_edging(cairo_page *p, chart_config *s) {
             cairo_save(s->cairo_draw);
             cairo_translate(s->cairo_draw,
                             s->canvas_offset_x * s->cm * 0.4,
-                            (s->canvas_offset_y + s->width * s->aspect) * s->cm / 2
+                            (s->canvas_offset_y + s->width * s->aspect / 2) * s->cm
             );
             cairo_rotate(s->cairo_draw, -DEG90);
             cairo_move_to(s->cairo_draw,
@@ -439,28 +505,17 @@ void fetch_graph_coordinates(const double x_in, const double y_in, double *x_out
 //! \param [in] labels - The list of labels to write along this edge of the star chart
 //! \param [in] axis - One of ("x", "y", "x2", "y2") indicating whether this is the (bottom, left, top, right) edge
 
-void chart_ticks_draw(cairo_page *p, chart_config *s, const list *labels, const char *axis) {
-    const int N = listLen(labels);
-    void *buff;
+void chart_ticks_draw(cairo_page *p, chart_config *s, const axis_tick_list *labels, const char *axis) {
     cairo_text_extents_t extents;
-
-    // Iterate over the labels in the list
-    listIterator *listiter = listIterateInit(labels);
-
-    // Copy the list of labels into a buffer
-    buff = lt_malloc(FNAME_LENGTH * N);
-    for (int j = 0; (listiter != NULL); j++, listiter = listIterate(listiter, NULL)) {
-        memcpy(buff + j * FNAME_LENGTH, listiter->data, FNAME_LENGTH);
-    }
 
     // Set the colour and font size for the labels
     cairo_set_source_rgb(s->cairo_draw, 0, 0, 0);
     cairo_set_font_size(s->cairo_draw, 3.2 * s->mm * s->font_size);
 
     // Loop over all the labels on this edge of the plot
-    for (int j = 0; j < N; j++) {
-        const char *tic_text = (char *) (buff + j * FNAME_LENGTH + sizeof(double));
-        const double tic_pos = *(double *) (buff + j * FNAME_LENGTH);
+    for (int j = 0; j < labels->count; j++) {
+        const char *tic_text = labels->items[j].text;
+        const double tic_pos = labels->items[j].position;
         double x_canvas, y_canvas;
         cairo_text_extents(s->cairo_draw, tic_text, &extents);
 
@@ -562,24 +617,48 @@ int chart_finish(cairo_page *p, chart_config *s) {
     // Reset font weight
     cairo_select_font_face(s->cairo_draw, s->font_family, CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
 
-    // Write copyright text
-    cairo_text_extents_t extents;
+    // Write copyright text, starting a new line at each "\\n"
     cairo_set_font_size(s->cairo_draw, 3.0 * s->mm * s->font_size);
-    cairo_text_extents(s->cairo_draw, s->copyright, &extents);
     cairo_set_source_rgb(s->cairo_draw, 0, 0, 0);
-    cairo_move_to(s->cairo_draw,
-                  (s->canvas_offset_x * 0.5) * s->cm,
-                  (s->canvas_offset_y + 0.7 + (s->show_grid_lines ? 0.5 : 0) +
-                   +s->width * s->aspect
-                   + s->copyright_gap - 0.2
-                   + s->copyright_gap_2) * s->cm);
-    cairo_show_text(s->cairo_draw, s->copyright);
+    {
+        const char *line_start = s->copyright;
+        for (int line_number = 0; ; line_number++) {
+            const char *line_end = strstr(line_start, "\\n");
+            char line[FNAME_LENGTH];
+            const int line_length = (line_end == NULL) ? (int) strlen(line_start) : (int) (line_end - line_start);
+            snprintf(line, FNAME_LENGTH, "%.*s", line_length, line_start);
+            cairo_move_to(s->cairo_draw,
+                          (s->canvas_offset_x * 0.5) * s->cm,
+                          (s->canvas_offset_y + 0.7 + s->canvas_tick_gap +
+                           +s->width * s->aspect
+                           + s->copyright_gap - 0.2
+                           + s->copyright_gap_2
+                           + line_number * chart_copyright_line_spacing(s)) * s->cm);
+            cairo_show_text(s->cairo_draw, line);
+            if (line_end == NULL) break;
+            line_start = line_end + 2;
+        }
+    }
 
     // Write lists of ticks to put on axes
-    chart_ticks_draw(p, s, p->x_labels, "x");
-    chart_ticks_draw(p, s, p->y_labels, "y");
-    chart_ticks_draw(p, s, p->x2_labels, "x2");
-    chart_ticks_draw(p, s, p->y2_labels, "y2");
+    if (s->axis_tick_labels) {
+        chart_ticks_draw(p, s, &p->x_labels, "x");
+        chart_ticks_draw(p, s, &p->y_labels, "y");
+        chart_ticks_draw(p, s, &p->x2_labels, "x2");
+        chart_ticks_draw(p, s, &p->y2_labels, "y2");
+    }
+
+    // Free the storage used by the lists of labels
+    axis_tick_list_free(&p->x_labels);
+    axis_tick_list_free(&p->x2_labels);
+    axis_tick_list_free(&p->y_labels);
+    axis_tick_list_free(&p->y2_labels);
+    free(p->labels_buffer);
+    free(p->exclusion_regions);
+    free(p->exclusion_lines);
+    p->labels_buffer = NULL;
+    p->exclusion_regions = NULL;
+    p->exclusion_lines = NULL;
 
     // Close cairo drawing context
     cairo_destroy(s->cairo_draw);
@@ -604,6 +683,8 @@ int chart_finish(cairo_page *p, chart_config *s) {
     }
 
     cairo_surface_finish(s->cairo_surface);
+    cairo_surface_destroy(s->cairo_surface);
+    s->cairo_surface = NULL;
 
     return 0;
 }

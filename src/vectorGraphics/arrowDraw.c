@@ -1,7 +1,7 @@
 // arrowDraw.c
 //
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -350,7 +350,8 @@ void draw_thick_arrow(const chart_config *s, const double lw, const int head_sta
     if (point_count < 2) return;
 
     // Create arrays to convert tangent plane coordinates to pixels
-    const int array_max = point_count + 32;
+    // There may be a break in the arrow before every point, and two points are added to extend the end of the arrow
+    const int array_max = 2 * point_count + 32;
     int x_pixels_length = 0;
     double *x_pixels = (double *) malloc(array_max * sizeof(double));
     double *y_pixels = (double *) malloc(array_max * sizeof(double));

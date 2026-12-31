@@ -121,7 +121,7 @@ colour_schemes: Final[Dict[str, Dict[str, dict]]] = {
             "ephemeris_arrow_col": "1,0.9,0.75",
             "constellations_capitalise": "1",
             "constellations_label_shadow": "0",
-            "constellation_sticks_line_width": 0.8,
+            "constellation_sticks_line_width": 0.45,
         },
         'flat_background': {
             "galaxy_col": "0.337,0.547,0.820",
@@ -168,7 +168,7 @@ colour_schemes: Final[Dict[str, Dict[str, dict]]] = {
             "solar_system_label_col": "1,1,1",
             "constellations_capitalise": "1",
             "constellations_label_shadow": "0",
-            "constellation_sticks_line_width": 0.8,
+            "constellation_sticks_line_width": 0.45,
         },
         'flat_background': {
             "galaxy_col": "0.17,0.24,0.46",

@@ -2,7 +2,7 @@
 # star_descriptor_merge.py
 #
 # -------------------------------------------------
-# Copyright 2015-2026 Dominic Ford
+# Copyright 2015-2027 Dominic Ford
 #
 # This file is part of StarCharter.
 #
@@ -17,7 +17,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+# along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 # -------------------------------------------------
 
 """
@@ -30,7 +30,7 @@ import os
 import sqlite3
 
 from contextlib import closing
-from math import acos, cos, isfinite, pi, sin
+from math import acos, asin, atan2, cos, hypot, isfinite, pi, sin
 from typing import Any, Dict, Final, Iterator, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -46,6 +46,115 @@ debug_targets: Final[List[str]] = []
 # debug_targets: Final[List[str]] = ["HD 105963", "HIP 59432", "TYC 3834-1089-1"]
 # debug_targets: Final[List[str]] = ["HD 12447", "TYC 40-1338-2"]
 debug_all_targets: Final[bool] = False
+
+
+# The epoch (Julian year) at which the positions taken from each input catalogue are valid. All positions are
+# referred to the ICRS / J2000 frame, but the epoch at which the star was at that position depends on the source.
+# Positions from any source not listed here are assumed to be at epoch J2000.0.
+position_epoch_by_source: Final[Dict[str, float]] = {
+    'hipparcos': 1991.25,
+    'tycho1': 1991.25,
+    'tycho2': 2000.0,
+    'bright_stars': 2000.0,
+    'gaia_edr3': 2016.0
+}
+
+# The epoch to which we propagate all positions in the catalogue we produce for StarCharter
+output_epoch: Final[float] = 2000.0
+
+
+def proper_motion_components(star: "StarDescriptor") -> Tuple[float, float]:
+    """
+    Return a star's proper motion in RA and Dec.
+
+    :param star:
+        The star whose proper motion we are to return.
+    :return:
+        (mu_alpha * cos(delta), mu_delta), both in mas/year. Zero if the star has no proper motion data.
+    """
+    if (star.proper_motion is None or star.proper_motion_pa is None or
+            not isfinite(star.proper_motion) or not isfinite(star.proper_motion_pa)):
+        return 0., 0.
+    pa: float = star.proper_motion_pa * pi / 180  # radians east of north
+    return star.proper_motion * sin(pa), star.proper_motion * cos(pa)
+
+
+def propagate_position(ra: float, decl: float, pm_ra: float, pm_dec: float, years: float) -> Tuple[float, float]:
+    """
+    Propagate a star's position along a great circle according to its proper motion. Radial velocities are not
+    available, so we neglect the (tiny) foreshortening effect of perspective acceleration.
+
+    :param ra:
+        Right ascension, degrees
+    :param decl:
+        Declination, degrees
+    :param pm_ra:
+        Proper motion mu_alpha * cos(delta), mas/year
+    :param pm_dec:
+        Proper motion mu_delta, mas/year
+    :param years:
+        Time interval to propagate position over, years
+    :return:
+        New (RA, Dec), degrees
+    """
+    mas: Final[float] = pi / 180 / 3600 / 1000
+    a: float = ra * pi / 180
+    d: float = decl * pi / 180
+
+    # Unit vector to star, and unit vectors pointing in directions of increasing RA and Dec
+    p = (cos(d) * cos(a), cos(d) * sin(a), sin(d))
+    e_ra = (-sin(a), cos(a), 0.)
+    e_dec = (-sin(d) * cos(a), -sin(d) * sin(a), cos(d))
+
+    # Total angular displacement
+    mu: float = hypot(pm_ra, pm_dec)
+    if mu == 0 or years == 0:
+        return ra, decl
+    theta: float = mu * mas * years
+    u = [(pm_ra * e_ra[i] + pm_dec * e_dec[i]) / mu for i in range(3)]
+    q = [p[i] * cos(theta) + u[i] * sin(theta) for i in range(3)]
+
+    ra_out: float = (atan2(q[1], q[0]) * 180 / pi + 360) % 360
+    decl_out: float = asin(max(-1., min(1., q[2]))) * 180 / pi
+    return ra_out, decl_out
+
+
+def position_at_epoch(star: "StarDescriptor", epoch: float) -> Tuple[float, float]:
+    """
+    Return a star's position at a given epoch, moving it from the epoch of its source catalogue by its proper motion.
+
+    :param star:
+        The star.
+    :param epoch:
+        The epoch (Julian year).
+    :return:
+        (RA, Dec), degrees
+    """
+    pm_ra, pm_dec = proper_motion_components(star=star)
+    source_epoch: float = position_epoch_by_source.get(star.source_pos, output_epoch)
+    return propagate_position(ra=star.ra, decl=star.decl, pm_ra=pm_ra, pm_dec=pm_dec, years=epoch - source_epoch)
+
+
+def angular_separation_arcsec(ra1: float, decl1: float, ra2: float, decl2: float) -> float:
+    """
+    Return the angular separation of two points on the sky.
+
+    :param ra1:
+        RA of first point, degrees
+    :param decl1:
+        Dec of first point, degrees
+    :param ra2:
+        RA of second point, degrees
+    :param decl2:
+        Dec of second point, degrees
+    :return:
+        Separation, arcseconds
+    """
+    d1: float = decl1 * pi / 180
+    d2: float = decl2 * pi / 180
+    # Haversine formula, which is accurate for very small separations
+    a: float = (sin((d2 - d1) / 2) ** 2 + cos(d1) * cos(d2) * sin((ra2 - ra1) * pi / 180 / 2) ** 2)
+    return 2 * asin(min(1., a ** 0.5)) * 180 / pi * 3600
 
 
 class StarDescriptor:
@@ -101,6 +210,9 @@ class StarDescriptor:
         self.names_hip_num: Optional[int] = None
         self.names_tycho_id: Optional[str] = None
         self.names_edr3_id: Optional[str] = None
+        # CCDM designation of a multiple-star system (e.g. "12266-6306"), or of a component of one which no other
+        # catalogue lists separately (e.g. "12266-6306B"). See <arrange_hipparcos_doubles>.
+        self.names_ccdm: Optional[str] = None
 
     def __str__(self) -> str:
         """
@@ -216,6 +328,7 @@ class StarDescriptor:
         output.names_hip_num = self.names_hip_num
         output.names_tycho_id = self.names_tycho_id
         output.names_edr3_id = self.names_edr3_id
+        output.names_ccdm = self.names_ccdm
 
         return output
 
@@ -241,9 +354,9 @@ class StarDescriptor:
         Set this star's designation in a particular catalogue.
 
         :param catalogue:
-            The catalogue to set the designation for: one of 'edr3', 'tyc', 'hip', 'hd', 'nsv' or 'bs'.
+            The catalogue to set the designation for: one of 'edr3', 'tyc', 'hip', 'hd', 'nsv', 'bs' or 'ccdm'.
         :param name:
-            The star's designation in the catalogue (a string for 'edr3' and 'tyc'; otherwise an integer).
+            The star's designation in the catalogue (a string for 'edr3', 'tyc' and 'ccdm'; otherwise an integer).
         :return:
             This star descriptor.
         """
@@ -259,6 +372,8 @@ class StarDescriptor:
             self.names_nsv_num = name
         elif catalogue == 'bs':
             self.names_bs_num = name
+        elif catalogue == 'ccdm':
+            self.names_ccdm = name
         else:
             raise ValueError("Unknown catalogue <{}>".format(catalogue))
 
@@ -269,9 +384,10 @@ class StarDescriptor:
         Get this star's designation in a particular catalogue.
 
         :param catalogue:
-            The catalogue to get the designation from: one of 'edr3', 'tyc', 'hip', 'hd', 'nsv' or 'bs'.
+            The catalogue to get the designation from: one of 'edr3', 'tyc', 'hip', 'hd', 'nsv', 'bs' or 'ccdm'.
         :return:
-            The star's designation in the catalogue (a string for 'edr3' and 'tyc'; otherwise an integer), or None.
+            The star's designation in the catalogue (a string for 'edr3', 'tyc' and 'ccdm'; otherwise an integer), or
+            None.
         """
         if catalogue == 'edr3':
             return self.names_edr3_id
@@ -285,6 +401,8 @@ class StarDescriptor:
             return self.names_nsv_num
         elif catalogue == 'bs':
             return self.names_bs_num
+        elif catalogue == 'ccdm':
+            return self.names_ccdm
         else:
             raise ValueError("Unknown catalogue <{}>".format(catalogue))
 
@@ -297,6 +415,7 @@ class StarDescriptor:
         """
 
         self.names_edr3_id = None
+        self.names_ccdm = None
         self.names_tycho_id = None
         self.names_hip_num = None
         self.names_hd_num = None
@@ -329,10 +448,10 @@ class StarDescriptor:
             self.ra = new_star.ra
         if new_star.decl is not None and isfinite(new_star.decl):
             self.decl = new_star.decl
-        if new_star.mag_reference is not None and isfinite(new_star.mag_reference):
-            self.mag_reference = new_star.mag_reference
-        if new_star.is_variable is not None and isfinite(new_star.is_variable):
-            self.is_variable = new_star.is_variable
+        if new_star.is_variable:
+            # Only catalogues which record variability (the Bright Star Catalogue) set this flag; the others leave it
+            # False, which must not clear a flag set by an earlier catalogue
+            self.is_variable = True
         if new_star.color_bv is not None and isfinite(new_star.color_bv):
             self.color_bv = new_star.color_bv
         if new_star.dist is not None and isfinite(new_star.dist):
@@ -411,18 +530,31 @@ class StarDescriptor:
                     (self.names_edr3_id != new_star.names_edr3_id)):
                 logging.warning("Overwriting EDR3-{} with EDR3-{}".format(self.names_edr3_id, new_star.names_edr3_id))
             self.names_edr3_id = new_star.names_edr3_id
+        if (new_star.names_ccdm is not None) and (len(new_star.names_ccdm) > 0):
+            if ((self.names_ccdm is not None) and (len(self.names_ccdm) > 0) and
+                    (self.names_ccdm != new_star.names_ccdm)):
+                logging.warning("Overwriting CCDM-{} with CCDM-{}".format(self.names_ccdm, new_star.names_ccdm))
+            self.names_ccdm = new_star.names_ccdm
+
+        # Work out the reference magnitude from all the photometry we now have, rather than taking the new star's
+        # reference magnitude, which may come from Gaia photometry even when we already have a better V magnitude
+        mag_reference: Optional[float] = self.reference_magnitude()
+        if mag_reference is not None and isfinite(mag_reference):
+            self.mag_reference = mag_reference
+        elif new_star.mag_reference is not None and isfinite(new_star.mag_reference):
+            self.mag_reference = new_star.mag_reference
 
     def has_valid_catalogue_id(self) -> bool:
         """
         Check whether this star has any valid catalogue IDs
 
         :return:
-            True if this star has a BS, HD, HIP, Tycho or Gaia EDR3 catalogue ID.
+            True if this star has a BS, HD, HIP, Tycho, Gaia EDR3 or CCDM catalogue ID.
         """
 
         return (bool(self.names_bs_num) or bool(self.names_hd_num) or
                 bool(self.names_hip_num) or bool(self.names_tycho_id) or
-                bool(self.names_edr3_id))
+                bool(self.names_edr3_id) or bool(self.names_ccdm))
 
     def add_english_name(self, new_name: str, prepend: bool = False) -> None:
         """
@@ -493,6 +625,8 @@ class StarDescriptor:
             return "HD {:d}".format(self.names_hd_num)
         if self.names_bs_num:
             return "HR {:d}".format(self.names_bs_num)
+        if self.names_ccdm:
+            return "CCDM {:s}".format(self.names_ccdm)
         return "No name"
 
     def all_catalogue_names(self) -> List[str]:
@@ -517,6 +651,8 @@ class StarDescriptor:
             names.append("TYC {:s}".format(self.names_tycho_id))
         if self.names_edr3_id:
             names.append("EDR3 {:s}".format(self.names_edr3_id))
+        if self.names_ccdm:
+            names.append("CCDM {:s}".format(self.names_ccdm))
         return names
 
     def get_english_plus_catalogue_names(self) -> List[str]:
@@ -553,12 +689,12 @@ class StarDescriptor:
         ):
             return np.nan
 
+        # Both RA and Dec are stored in degrees
         deg: Final[float] = pi / 180.
-        hours: Final[float] = pi / 12.
         ang_sep: Final[float] = acos(min(max(
             sin(self.decl * deg) * sin(other.decl * deg) +
             cos(self.decl * deg) * cos(other.decl * deg) * cos(
-                (other.ra - self.ra) * hours),
+                (other.ra - self.ra) * deg),
             -1.), 1.)) / deg
 
         return ang_sep
@@ -586,14 +722,17 @@ class StarDescriptor:
 
     def reference_magnitude(self) -> Optional[float]:
         """
-        Calculate a reference (V-band) magnitude for a star. If the star has a V-band magnitude, then use that.
-        Otherwise, estimate a V-band magnitude from Gaia photometry.
+        Calculate a reference (V-band) magnitude for a star. For stars brighter than V=9, use the V-band magnitude from
+        the Bright Star, Hipparcos or Tycho catalogues: Gaia photometry saturates for bright stars, and Gaia's
+        cross-match to Tycho sometimes picks a fainter companion (e.g. beta Lep, V=2.8, G=7.8). For fainter stars,
+        estimate a V-band magnitude from Gaia photometry, which is more precise than Tycho's, and fall back on the
+        V-band magnitude if there is no Gaia photometry.
 
         :return:
             V-band magnitude
         """
         mag_reference: Optional[float] = None
-        if self.mag_V is not None:
+        if self.mag_V is not None and (self.mag_V < 9 or self.mag_G is None):
             mag_reference = self.mag_V
         elif self.mag_G is not None and self.mag_BP is not None and self.mag_RP is not None:
             # https://gea.esac.esa.int/archive/documentation/GDR2/Data_processing/chap_cu5pho/sec_cu5pho_calibr/ssec_cu5pho_PhotTransf.html
@@ -749,6 +888,74 @@ class StarList:
         """
         return self.star_db.count_stars_with_flamsteed_numbers()
 
+    def multiple_star_resolution_limits(self) -> Dict[int, Tuple[float, float, float]]:
+        """
+        Work out when a star chart should draw each record of a multiple-star system: the record for the whole system,
+        or the records for its components. They must never be drawn together.
+
+        A chart has an angular resolution r: the angular separation (arcsec) at which two stars appear as separate
+        dots. It should draw a record if <r_min> <= r < <r_max>. For a system record, <r_min> is the separation of its
+        closest pair of components, so that it is drawn only while its components would merge into one dot; its
+        components have <r_max> equal to the system's <r_min>, so that they are drawn only when they would appear
+        separate. Within a hierarchy of systems, each record's <r_min> is limited to its own <r_max>, so that at any
+        resolution exactly one level of each branch of the hierarchy is drawn.
+
+        A chart's resolution may depend on how large it draws the stars: components should only be drawn separately
+        once their dots no longer overlap. Every record in a hierarchy must be judged with the same resolution, or a
+        system and its components could both be drawn. So we also return the magnitude of the outermost system of
+        each hierarchy, from which a chart can work out a single resolution for the whole hierarchy.
+
+        :return:
+            Dictionary of {star ID: (r_min, r_max, mag_system)}, with <r_min> and <r_max> in arcseconds, for every star
+            which is a system or a component of one. <r_max> is infinite for a system which is not part of a larger
+            one. <mag_system> is the magnitude of the outermost system of the hierarchy. Stars not in the dictionary
+            should always be drawn.
+        """
+        # Find the components of every system, and the system that every component belongs to
+        components: Dict[int, List[StarDescriptor]] = {}
+        system_of: Dict[int, int] = {}
+        magnitude: Dict[int, Optional[float]] = {}
+        for star in self.star_db.search(has_parent=True):
+            components.setdefault(star.child_of, []).append(star)
+            system_of[star.id] = star.child_of
+            magnitude[star.id] = star.mag_reference
+        for star in self.star_db.search(is_parent=True):
+            magnitude[star.id] = star.mag_reference
+
+        # The separation of each system's closest pair of components, at a common epoch
+        separation: Dict[int, float] = {}
+        for system_id, members in components.items():
+            positions: List[Tuple[float, float]] = [position_at_epoch(star=s, epoch=output_epoch) for s in members
+                                                    if (s.ra is not None) and (s.decl is not None)]
+            if len(positions) == 1:
+                # A system with only one component: compare it with the system's own position
+                systems: List[StarDescriptor] = list(self.star_db.search(star_id=system_id))
+                if systems and (systems[0].ra is not None):
+                    positions.append(position_at_epoch(star=systems[0], epoch=output_epoch))
+            separations: List[float] = [angular_separation_arcsec(*positions[i], *positions[j])
+                                        for i in range(len(positions)) for j in range(i + 1, len(positions))]
+            separation[system_id] = min(separations) if separations else 0.
+
+        # Work down each hierarchy from the top
+        limits: Dict[int, Tuple[float, float, float]] = {}
+
+        def limits_of(star_id: int, depth: int = 0) -> Tuple[float, float, float]:
+            if star_id in limits:
+                return limits[star_id]
+            r_max: float = float('inf')
+            mag_system: Optional[float] = magnitude.get(star_id)
+            if (star_id in system_of) and (depth < 20):
+                system_limits = limits_of(system_of[star_id], depth + 1)
+                r_max = system_limits[0]
+                mag_system = system_limits[2]
+            r_min: float = min(separation.get(star_id, 0.), r_max)
+            limits[star_id] = (r_min, r_max, mag_system if mag_system is not None else 99.)
+            return limits[star_id]
+
+        for star_id in set(system_of.keys()) | set(separation.keys()):
+            limits_of(star_id)
+        return limits
+
     def enforce_unique_catalog_ids(self, new_star: StarDescriptor) -> None:
         """
         Enforce that all the catalogue IDs should be unique after the insertion or update of a new star.
@@ -772,7 +979,8 @@ class StarList:
                 (new_star.names_nsv_num, 'nsv_num', 'nsv'),
                 (new_star.names_hip_num, 'hip_num', 'hip'),
                 (new_star.names_tycho_id, 'tycho_id', 'tyc'),
-                (new_star.names_edr3_id, 'edr3_id', 'edr3')
+                (new_star.names_edr3_id, 'edr3_id', 'edr3'),
+                (new_star.names_ccdm, 'ccdm', 'ccdm')
         ):
             if cat_id is not None and cat_id:
                 matches = list(self.star_db.search(**{cat_field: cat_id}))
@@ -799,6 +1007,8 @@ class StarList:
                                 new_star.names_tycho_id = None
                             elif cat_name == 'edr3':
                                 new_star.names_edr3_id = None
+                            elif cat_name == 'ccdm':
+                                new_star.names_ccdm = None
                         else:
                             if cat_name == 'hd':
                                 other.names_hd_num = None
@@ -812,6 +1022,8 @@ class StarList:
                                 other.names_tycho_id = None
                             elif cat_name == 'edr3':
                                 other.names_edr3_id = None
+                            elif cat_name == 'ccdm':
+                                other.names_ccdm = None
 
                             # Delete star records which no longer have any valid catalogue ID
                             if other.has_valid_catalogue_id():
@@ -998,6 +1210,7 @@ CREATE TABLE stars
     names_hip_num          INTEGER,
     names_tycho_id         VARCHAR(32),
     names_edr3_id          VARCHAR(32),
+    names_ccdm             VARCHAR(16),
     
     FOREIGN KEY (child_of) REFERENCES stars (id)
 );
@@ -1008,6 +1221,7 @@ CREATE {unique} INDEX stars_3 ON stars (names_nsv_num);
 CREATE {unique} INDEX stars_4 ON stars (names_hip_num);
 CREATE {unique} INDEX stars_5 ON stars (names_tycho_id);
 CREATE {unique} INDEX stars_6 ON stars (names_edr3_id);
+CREATE {unique} INDEX stars_10 ON stars (names_ccdm);
 CREATE INDEX stars_7 ON stars (mag_reference);
 CREATE INDEX stars_8 ON stars (child_of);
 CREATE INDEX stars_9 ON stars (decl);
@@ -1181,8 +1395,8 @@ INSERT INTO stars (
     mag_G, mag_G_source, mag_BP, mag_BP_source, mag_RP, mag_RP_source,
     names_english, names_catalogue_ref, names_bayer_letter, names_const,
     names_flamsteed_number, names_hd_num, names_bs_num, names_nsv_num,
-    names_hip_num, names_tycho_id, names_edr3_id
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
+    names_hip_num, names_tycho_id, names_edr3_id, names_ccdm
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
 """, (
                 s.child_of, s.immutable, s.ra, s.decl, s.mag_reference, s.color_bv, s.dist, s.parallax, s.source_par,
                 s.proper_motion, s.proper_motion_pa, s.source_pos, s.is_variable,
@@ -1190,7 +1404,7 @@ INSERT INTO stars (
                 s.mag_G, s.mag_G_source, s.mag_BP, s.mag_BP_source, s.mag_RP, s.mag_RP_source,
                 json.dumps(s.names_english), json.dumps(s.names_catalogue_ref), s.names_bayer_letter, s.names_const,
                 s.names_flamsteed_number, s.names_hd_num, s.names_bs_num, s.names_nsv_num,
-                s.names_hip_num, s.names_tycho_id, s.names_edr3_id
+                s.names_hip_num, s.names_tycho_id, s.names_edr3_id, s.names_ccdm
             ))
         except sqlite3.IntegrityError:
             logging.error("Failed to add star {}".format(s))
@@ -1227,7 +1441,7 @@ UPDATE stars SET
     mag_G=?, mag_G_source=?, mag_BP=?, mag_BP_source=?, mag_RP=?, mag_RP_source=?,
     names_english=?, names_catalogue_ref=?, names_bayer_letter=?, names_const=?,
     names_flamsteed_number=?, names_hd_num=?, names_bs_num=?, names_nsv_num=?,
-    names_hip_num=?, names_tycho_id=?, names_edr3_id=?
+    names_hip_num=?, names_tycho_id=?, names_edr3_id=?, names_ccdm=?
 WHERE
     id=?;
 """, (
@@ -1237,7 +1451,7 @@ WHERE
                 s.mag_G, s.mag_G_source, s.mag_BP, s.mag_BP_source, s.mag_RP, s.mag_RP_source,
                 json.dumps(s.names_english), json.dumps(s.names_catalogue_ref), s.names_bayer_letter, s.names_const,
                 s.names_flamsteed_number, s.names_hd_num, s.names_bs_num, s.names_nsv_num,
-                s.names_hip_num, s.names_tycho_id, s.names_edr3_id, s.id
+                s.names_hip_num, s.names_tycho_id, s.names_edr3_id, s.names_ccdm, s.id
             ))
         except sqlite3.IntegrityError:
             logging.error("Failed to update star {}".format(s))
@@ -1284,7 +1498,7 @@ WHERE
         Search for stars in the SQLite3 database by position and magnitude.
 
         :param ra:
-            The RA to search around (hours; J2000.0)
+            The RA to search around (degrees; J2000.0)
         :param decl:
             The declination to search around (degrees; J2000.0)
         :param mag:
@@ -1304,7 +1518,7 @@ WHERE
 SELECT s.*, EXISTS (SELECT 1 FROM stars x WHERE x.child_of=s.id) AS is_parent,
        acos(min(1, max(-1,
             sin(s.decl*pi()/180)*sin(?*pi()/180) +
-            cos(s.decl*pi()/180)*cos(?*pi()/180)*cos((s.ra - ?)*pi()/12)
+            cos(s.decl*pi()/180)*cos(?*pi()/180)*cos((s.ra - ?)*pi()/180)
             )))*180/pi() AS ang_dist
 FROM stars s
 WHERE (s.decl BETWEEN ? AND ?) AND (ang_dist < ?) AND (s.mag_reference BETWEEN ? AND ?)
@@ -1320,6 +1534,7 @@ ORDER BY ang_dist;
 
     def search(self, hd_num: Optional[int] = None, bs_num: Optional[int] = None, nsv_num: Optional[int] = None,
                hip_num: Optional[int] = None, tycho_id: Optional[str] = None, edr3_id: Optional[str] = None,
+               star_id: Optional[int] = None, ccdm: Optional[str] = None,
                has_parent: Optional[bool] = None, is_parent: Optional[bool] = None, child_of: Optional[int] = None,
                mag_brightest: Optional[float] = None, mag_faintest: Optional[float] = None,
                order_by: str = 'id', sort_direction: str = 'asc') -> Iterator[StarDescriptor]:
@@ -1338,6 +1553,10 @@ ORDER BY ang_dist;
             Search by Tycho ID.
         :param edr3_id:
             Search by Gaia EDR3 ID.
+        :param star_id:
+            Return only the star with this database ID.
+        :param ccdm:
+            Search by CCDM designation.
         :param has_parent:
             Search exclusively for stars which are part of multiple star systems, or not.
         :param is_parent:
@@ -1378,6 +1597,12 @@ ORDER BY ang_dist;
         if edr3_id is not None:
             filters.append('names_edr3_id=?')
             arguments.append(edr3_id)
+        if star_id is not None:
+            filters.append('id=?')
+            arguments.append(star_id)
+        if ccdm is not None:
+            filters.append('names_ccdm=?')
+            arguments.append(ccdm)
         if has_parent is not None:
             if has_parent:
                 filters.append('child_of IS NOT NULL')
@@ -1479,4 +1704,5 @@ WHERE ({}) ORDER BY {};
         output.names_hip_num = row['names_hip_num']
         output.names_tycho_id = row['names_tycho_id']
         output.names_edr3_id = row['names_edr3_id']
+        output.names_ccdm = row.get('names_ccdm')
         return output

@@ -1,7 +1,7 @@
 // deepSky.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -25,6 +25,7 @@
 
 #include <gsl/gsl_math.h>
 
+#include "astroGraphics/constellations.h"
 #include "astroGraphics/deepSky.h"
 #include "astroGraphics/stars.h"
 #include "coreUtils/asciiDouble.h"
@@ -962,10 +963,20 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, const int messier_
 
         // Consider whether to write a text label next to this deep sky object, and whether to highlight it
         int label_must_display, object_must_highlight;
-        const double label_priority = dso_labelling_priority(s, object_name, mag, label_counter,
-                                                             &label_must_display, &object_must_highlight);
+        double label_priority = dso_labelling_priority(s, object_name, mag, label_counter,
+                                                       &label_must_display, &object_must_highlight);
+
+        // Optionally, only label deep sky objects within the highlighted constellation
+        if (isfinite(label_priority) && !constellation_object_may_be_labelled(s, ra, dec)) {
+            label_priority = GSL_NAN;
+        }
 
         // Draw the appropriate symbol for this object
+
+        // The radius of the symbol drawn for this object (Cairo pixels), so that labels can be kept off it. For
+        // elongated objects this is the minor radius, so that the object's own label positions are not blocked.
+        double symbol_radius = point_size;
+
         if (object_must_highlight) {
             // Draw a highlighted object as an eight-pointed star, in the colour used for its object type
             colour col = s->dso_nebula_col;
@@ -976,11 +987,13 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, const int messier_
         } else if (is_open_cluster) {
             // Draw an open cluster
             const double radius = gsl_max((axis_major + axis_minor) / 4 * arcminute, point_size * 1.2);
+            symbol_radius = radius;
             draw_open_cluster(s, x_tangent, y_tangent, x_canvas, y_canvas, radius,
                               possible_positions, &possible_position_count);
         } else if (is_globular_cluster) {
             // Draw a globular cluster
             const double radius = gsl_max((axis_major + axis_minor) / 4 * arcminute, point_size * 1.2);
+            symbol_radius = radius;
             draw_globular_cluster(s, x_tangent, y_tangent, x_canvas, y_canvas, radius,
                                   possible_positions, &possible_position_count);
         } else if (is_planetary_nebula) {
@@ -1003,6 +1016,7 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, const int messier_
             }
 
             const double radius_minor = radius_major * aspect_ratio;
+            symbol_radius = radius_minor;
 
             // Work out direction of north on the chart
             double x2, y2;
@@ -1033,14 +1047,24 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, const int messier_
                                 possible_positions, &possible_position_count);
         }
 
-        // Don't allow text labels to be placed over this deep sky object. Exclusion region is a point of size zero.
+        // Don't allow text labels to be placed over this deep sky object's symbol. Objects drawn at their true size
+        // can cover a large part of the chart (e.g. the Magellanic Clouds), so we only keep labels off the middle of
+        // these, leaving room for labels over their outer parts.
+        symbol_radius = gsl_min(symbol_radius, 4 * point_size);
         {
+            double x_exclusion_0, y_exclusion_0, x_exclusion_1, y_exclusion_1;
+            fetch_graph_coordinates(x_canvas - symbol_radius, y_canvas - symbol_radius,
+                                    &x_exclusion_0, &y_exclusion_0, s);
+            fetch_graph_coordinates(x_canvas + symbol_radius, y_canvas + symbol_radius,
+                                    &x_exclusion_1, &y_exclusion_1, s);
             chart_add_label_exclusion(page, s,
-                                      x_tangent, x_tangent, y_tangent, y_tangent);
+                                      gsl_min(x_exclusion_0, x_exclusion_1), gsl_max(x_exclusion_0, x_exclusion_1),
+                                      gsl_min(y_exclusion_0, y_exclusion_1), gsl_max(y_exclusion_0, y_exclusion_1));
         }
 
-        // Labels which must be displayed are not added to the collision map
-        const int label_add_to_collision_map = !label_must_display;
+        // Add labels to the collision map, so labels placed later avoid them. This includes labels which must be
+        // displayed, which are placed first and would otherwise be overwritten by later labels.
+        const int label_add_to_collision_map = 1;
 
         if (isfinite(label_priority)) {
             // Write a text label for this object
@@ -1054,6 +1078,7 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, const int messier_
                                    multiple_labels, 0, 1.2 * s->label_font_size_scaling,
                                    0, 0, 0, label_priority,
                                    label_must_display, label_add_to_collision_map);
+                chart_label_buffer_allow_minor_collisions(page, POINT_LABEL_MINOR_COLLISION_LIMIT);
                 label_counter++;
             }
             if (show_mag) {
@@ -1063,6 +1088,7 @@ void plot_deep_sky_objects(chart_config *s, cairo_page *page, const int messier_
                                    multiple_labels, 0, 1.2 * s->label_font_size_scaling,
                                    0, 0, 0, label_priority,
                                    label_must_display, label_add_to_collision_map);
+                chart_label_buffer_allow_minor_collisions(page, POINT_LABEL_MINOR_COLLISION_LIMIT);
                 label_counter++;
             }
         }

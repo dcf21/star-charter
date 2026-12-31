@@ -20,7 +20,7 @@ from dcf_ast import julian_day
 
 
 class AnimationBuilderRa0(AnimationBuilder):
-    def __init__(self):
+    def __init__(self) -> None:
         """
         Configure animation settings.
         """
@@ -61,8 +61,12 @@ class AnimationBuilderRa0(AnimationBuilder):
         self.epoch_end: float = julian_day(4000, 1, 1, 12, 0, 0)
         self.epoch_step: float = 50 * self.julian_year
 
+        # Show every frame on 1 January, so that the date in the title doesn't change width from one frame to the
+        # next, which would make it jitter
+        self.preserve_day_of_year = True
+
         # Colour scheme
-        self.colour_scheme: str = 'dark'
+        self.colour_scheme: str = 'pastel'
 
         # Target directory
         self.output_dir: str = "output/animation_first_point_aries"

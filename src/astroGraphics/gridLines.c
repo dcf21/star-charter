@@ -1,7 +1,7 @@
 // gridLines.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -105,6 +105,10 @@ void plot_grid_lines(const chart_config *s, line_drawer *ld) {
     const double dash_style[1] = {0.5 * s->mm};
     cairo_set_dash(s->cairo_draw, dash_style, 1, 0);
 
+    // The names of the longitude and latitude coordinates, when we are not tracing RA / Dec
+    const char *lng_prefix = (s->grid_coords == SW_COORDS_ALTAZ) ? "az=" : "l=";
+    const char *lat_prefix = (s->grid_coords == SW_COORDS_ALTAZ) ? "alt=" : "b=";
+
     // Draw lines of constant RA (or longitude)
     for (i = 0; i < lng_line_count; i++) {
         // Work out the RA value this line should trace
@@ -115,17 +119,17 @@ void plot_grid_lines(const chart_config *s, line_drawer *ld) {
 
         // Work out what text label should appear on the axes of the star chart where this line meets them
         if ((s->grid_coords == SW_COORDS_GALACTIC) || (s->grid_coords == SW_COORDS_ALTAZ)) {
-            // Case 1: We are tracing galactic coordinates
+            // Case 1: We are tracing galactic coordinates, or altitude and azimuth
             // Depending on how many lines we are drawing, the ticks may need to show arcmin as well as degrees
             if (floor(360. / lng_line_count) == (360. / lng_line_count))
                 snprintf(label, FNAME_LENGTH,
                          "%s%d°",
-                         s->axis_ticks_value_only ? "" : "l=",
+                         s->axis_ticks_value_only ? "" : lng_prefix,
                          (int) floor(deg(lng_for_text)));
             else
                 snprintf(label, FNAME_LENGTH,
                          "%s%d°%02d'",
-                         s->axis_ticks_value_only ? "" : "l=",
+                         s->axis_ticks_value_only ? "" : lng_prefix,
                          (int) floor(deg(lng_for_text)),
                          (int) floor(fmod(deg(lng_for_text) * 60, 60)));
         } else {
@@ -193,18 +197,18 @@ void plot_grid_lines(const chart_config *s, line_drawer *ld) {
 
         // Work out what text label should appear on the axes of the star chart where this line meets them
         if ((s->grid_coords == SW_COORDS_GALACTIC) || (s->grid_coords == SW_COORDS_ALTAZ)) {
-            // Case 1: We are tracing galactic coordinates
+            // Case 1: We are tracing galactic coordinates, or altitude and azimuth
             // Depending on how many lines we are drawing, the ticks may need to show arcmin as well as degrees
             if (floor(180. / lat_line_count) == (180. / lat_line_count))
                 snprintf(label, FNAME_LENGTH,
                          "%s%s%d°",
-                         s->axis_ticks_value_only ? "" : "b=",
+                         s->axis_ticks_value_only ? "" : lat_prefix,
                          lat_sgn_char,
                          (int) floor(deg(lat_mag)));
             else
                 snprintf(label, FNAME_LENGTH,
-                         "%s%s%d°%02d}'",
-                         s->axis_ticks_value_only ? "" : "b=",
+                         "%s%s%d°%02d'",
+                         s->axis_ticks_value_only ? "" : lat_prefix,
                          lat_sgn_char,
                          (int) floor(deg(lat_mag)),
                          (int) floor(fmod(deg(lat_mag) * 60, 60)));

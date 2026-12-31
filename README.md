@@ -32,7 +32,7 @@ You can find a selection of varied examples of the output of `StarCharter`
 ### License
 
 This code is distributed under the Gnu General Public License Version 3. It is
-© Dominic Ford 2015 - 2026.
+© Dominic Ford 2015 - 2027.
 
 ### Supported operating systems
 
@@ -209,6 +209,7 @@ The following settings can be included in a `StarCharter` configuration file:
 * `aspect` - The aspect ratio of the star chart: i.e. the ratio height/width. Default: 1.414.
 * `axis_label` - Boolean (0 or 1) indicating whether to write "Right ascension" and "Declination" on the vertical/horizontal axes. Default: 0.
 * `axis_ticks_value_only` - If 1, axis labels will appear as simply "5h" or "30 deg". If 0, these labels will be preceded by alpha= or delta=
+* `axis_tick_labels` - Boolean (0 or 1) indicating whether to write coordinate labels (e.g. "5h" or "30 deg") around the edges of the chart. If 0, the margins around the chart are also reduced, since they are no longer needed to hold these labels. Default: 1.
 * `az_central` - The local azimuth of the centre of the plot; degrees clockwise / eastwards from north. This setting is only used if `coords=alt_az`.
 * `bleed_margin` - The bleed margin around the star chart, in cm. A guide line is drawn marking the bleed margin. Default: 0.
 * `cardinals` - Boolean (0 or 1) indicating whether to write the cardinal points around the edge of alt/az star charts. Default: 1.
@@ -230,7 +231,7 @@ The following settings can be included in a `StarCharter` configuration file:
 * `coords` - Select which celestial coordinate system to use when specifying the centre of the plot. Set to `ra_dec`, `galactic` or `alt_az`.
 * `copyright_gap_2` - Spacing of the copyright text beneath the plot. Default: 0.
 * `copyright_gap` - Spacing of the copyright text beneath the plot. Default: 0.
-* `copyright` - The copyright string to write under the star chart
+* `copyright` - The copyright string to write under the star chart. The sequence `\n` (a backslash followed by the letter n) starts a new line.
 * `dec_central` - The declination of the centre of the plot; degrees. This setting is only used if `coords=ra_dec`.
 * `draw_ephemeris` - Definitions of ephemerides to draw. Each definition should take the form of: `<bodyId>,<jdMin>,<jdMax>` (see above). To draw multiple ephemerides, specify this setting multiple times within your configuration file.
 * `dso_catalogue_file` - Source file from which we get DSO catalogue. By default, a catalogue of Messier, NGC and IC objects is used. Only change this setting if you want to show custom deep-sky objects.
@@ -260,6 +261,7 @@ The following settings can be included in a `StarCharter` configuration file:
 * `ephemeris_minimum_size` - When showing the track of solar system objects, the minimum size of the markers, which normally increase in size with brightness. Supplied in units of magnitude. Default: 3.0.
 * `ephemeris_resolution` - The time resolution of ephemeris tracks, in days. Default: 0.5 days. This is the spacing of the points sampled along the planet's track, not the spacing of the labels placed along it.
 * `ephemeris_style` - Select the style to use when showing the tracks of solar system objects. Set to `track`, `side_by_side`, `side_by_side_with_track` or `side_by_side_with_arrow`.
+* `ephemeris_table` - Boolean (0 or 1) indicating whether to include a table of the object's magnitude. Default: 0.
 * `equator_col` - Colour to use when drawing a line along the equator. Default: `0.65,0,0.65`.
 * `font_family` - The font family to use when rendering all text labels. Default `Ubuntu`.
 * `font_size` - A normalisation factor to apply to the font size of all text. Default: 1.0.
@@ -289,17 +291,20 @@ The following settings can be included in a `StarCharter` configuration file:
 * `horizon_longitude` - Terrestrial longitude for which to show the local horizon; degrees
 * `horizon_zenith_marker_size` - Scaling factor to apply to the size of the marker used at the zenith. Default: 1.
 * `horizon_zenith_col` - Colour to use for the marker at the zenith. Default: `1,1,1`.
-* `julian_date` - Julian date for which to show local horizon, with which to measure alt/az, and for which to show the positions of solar system bodies.
+* `julian_date` - Julian date for which to show local horizon, with which to measure alt/az, and for which to show the positions of solar system bodies. Stars are also drawn at their positions on this date, taking account of their proper motions.
+* `label_constellation_highlight_only` - Boolean (0 or 1) indicating whether we only write text labels next to stars and deep sky objects which lie within the constellation selected by `constellation_highlight`. Constellation names are labelled as normal. This has no effect if no constellation is highlighted. Default: 0.
 * `label_ecliptic` - Boolean (0 or 1) indicating whether to label the months along the ecliptic, showing the Sun's annual progress. Default: 0.
 * `label_font_size_scaling` - Scaling factor to be applied to the font size of all star and DSO labels. Default: 1.0.
+* `label_shadow` - Boolean (0 or 1) indicating whether labels may have a dark shadow drawn behind them, to make them stand out against the Milky Way. This applies to the names of constellations (if `constellations_label_shadow` is set), and to the labels on ephemeris tracks and great circles. If 0, no labels have shadows. Default: 1.
 * `language` - The language used for the constellation names. Either `english` or `french`. Default: `english`.
 * `mag_alpha` - The multiplicative scaling factor to apply to the radii of stars differing in magnitude by one `mag_step`. Default: 1.1727932.
-* `mag_max` - Used to regulate the size of stars. A star of this magnitude is drawn with size mag_size_norm. Also, this is the brightest magnitude of star which is shown in the magnitude key below the chart. Default: 0.
+* `mag_max` - Used to regulate the size of stars. A star of this magnitude is drawn with size mag_size_norm. Also, this is the brightest magnitude of star which is shown in the magnitude key below the chart. Default: chosen automatically to match the brightest stars on the chart, but never brighter than magnitude 0.
 * `mag_min` - The faintest magnitude of star which we draw. Default: 6.
 * `magnitude_key` - Boolean (0 or 1) indicating whether to draw a key to the magnitudes of stars under the star chart. Default: 1.
 * `mag_size_maximum_permitted` - The maximum permitted radius of a star, mm. If this is exceeded, all stars are made smaller. Default: unlimited.
 * `mag_size_norm` - The radius of a star of magnitude `mag_max`. Default: 1.0.
 * `mag_step` - The magnitude interval between the samples shown on the magnitude key under the chart. Default: 0.5.
+* `multiple_star_resolution` - The smallest separation on the page (mm) at which the components of a multiple star are drawn as separate stars. They are also kept together until they are further apart than the radius of the dot for the whole system. Until then, the system is drawn as a single star with its combined brightness; a system and its components are never drawn together. Default: 1.0.
 * `maximum_dso_count` - The maximum number of deep-sky objects to draw. If this is exceeded, only the brightest objects are shown. Default: 500.
 * `maximum_dso_label_count` - The maximum number of deep-sky objects which may be labelled. Default: 100.
 * `maximum_star_count` - The maximum number of stars to draw. If this is exceeded, only the brightest stars are shown. Default: 1693.
@@ -310,9 +315,9 @@ The following settings can be included in a `StarCharter` configuration file:
 * `meteor_radiant_colour` - Colour to use for the markers at the radiants of meteor showers.
 * `must_label_all_dsos` - Boolean (0 or 1) indicating whether we must show all DSO text labels, even if they collide with other text.
 * `must_label_brighter_than` - We must label all objects brighter than this magnitude threshold, even if there's no space on the chart. Default -10.
-* `must_label_objects` - Comma-separated list of names of objects that we must label even if there's no space on the chart.
+* `must_label_objects` - Comma-separated list of names of objects that we must label even if there's no space on the chart. Solar system objects selected with `solar_system_ids` may be identified either by their label (e.g. `Sun`) or by their ID (e.g. `P1`).
 * `must_not_label_objects` - Comma-separated list of names of objects that we must not label.
-* `must_show_all_ephemeris_labels` - Boolean (0 or 1) indicating whether we show all ephemeris text labels, even if they collide with other text.
+* `must_show_all_ephemeris_labels` - Boolean (0 or 1) indicating whether we show all ephemeris text labels, even if they collide with other text. This also forces the display of the labels of the static solar system objects selected with `solar_system_ids`.
 * `output_dpi` - The DPI resolution of the output file. Default: 200 DPI for PNG files; 72 DPI for vector graphics.
 * `output_filename` - The target filename for the star chart. The file type (`svg`, `png`, `eps` or `pdf`) is inferred from the file extension.
 * `photo_filename` - The filename of a PNG image to render behind the star chart. Leave blank to show no image.
@@ -328,6 +333,7 @@ The following settings can be included in a `StarCharter` configuration file:
 * `ra_dec_epoch` - The epoch of the equatorial (RA, Dec) coordinate grid to draw; Julian day number. Default: 2451545 (J2000.0)
 * `scale_bar` - List of scale bars we should super-impose over the star chart. Each should be specified as: `<x_pos>,<y_pos>,<position_angle>,<degrees>` where <x_pos> and <y_pos> are 0-1, the position angle is a clockwise rotation in degrees, and degrees is the length of the scale bar on the sky. To draw multiple scale bars, specify this setting multiple times within your configuration file.
 * `scale_bar_col` - Colour to use for scale bars. Default: `0,0,0`.
+* `scale_bar_label_size` - Relative font size to use for the labels on scale bars. This is applied in addition to `label_font_size_scaling`, which scales all labels. Default: 1.
 * `shade_twilight` - Boolean (0 or 1) indicating whether to shade the sky according to the altitude in the local sky at `julian_date`. Default: 0.
 * `shade_near_sun` - Boolean (0 or 1) indicating whether to shade the region of sky that is close to the Sun at `julian_date`. Default: 0.
 * `shade_not_observable` - Boolean (0 or 1) indicating whether to shade the region of sky that is not observable at any time of day at `julian_date`. Default: 0.
@@ -339,24 +345,34 @@ The following settings can be included in a `StarCharter` configuration file:
 * `show_sun_in_front_of_ground` - Boolean (0 or 1) indicating whether to show the Sun's position, even when it is below the horizon. Default: 1.
 * `show_zenith` - Boolean (0 or 1) indicating whether we mark the local zenith at `julian_date`. Default: 0.
 * `solar_system_col` - The colour to use when drawing solar-system objects. If this setting is supplied multiple times, then the list of supplied colours are used in a cyclic loop for all the solar system objects to be drawn.
+* `solar_system_earth_shadow_outline` - Boolean flag (0 or 1) indicating whether to draw the outlines of the Earth's umbra (solid line) and penumbra (dashed line) around the Moon (when `solar_system_moon_earth_shadow` is set). The outlines are drawn on the same scale as the Moon, which is scaled by `solar_system_sun_actual_size_scaling`. Default: 0.
+* `solar_system_earth_shadow_outline_col` - The colour to use for the outlines of the Earth's umbra and penumbra. Default: 0.9,0.4,0.3.
 * `solar_system_ids` - The list of the ID strings of the solar system bodies to show (e.g. `P1` for Mercury). If multiple solar system bodies are to be displayed/labelled, then specify this setting multiple times, once for each body. The number of values of <solar_system_ids> must equal the number of values of <solar_system_labels>.
+* `solar_system_label_bold` - Boolean (0 or 1) indicating whether we render the text labels next to solar system objects in bold. Default: 0.
 * `solar_system_label_col` - The colour to use when labelling solar-system objects. If this setting is supplied multiple times, then the list of supplied colours are used in a cyclic loop for all the solar system objects to be drawn.
+* `solar_system_label_size` - Relative font size to use for the text labels next to solar system objects. This is applied in addition to `label_font_size_scaling`, which scales all labels. Default: 1.
 * `solar_system_labels` - The list of labels to show next to the selected solar system bodies. If multiple solar system bodies are to be displayed/labelled, then specify this setting multiple times, once for each body. The number of values of <solar_system_ids> must equal the number of values of <solar_system_labels>.
 * `solar_system_minimum_size` - When showing selected solar system bodies, the minimum size of the markers, which normally increase in size with brightness. Supplied in units of magnitude. Default: 999.
 * `solar_system_moon_earthshine_intensity` - The fractional intensity of Earthshine on the Moon's unilluminated portion, compared to the illuminated Moon. Default: 0.12.
 * `solar_system_moon_colour` - The colour to use to represent the illuminated portion of the Moon.
+* `solar_system_moon_earth_shadow` - Boolean flag (0 or 1) indicating whether to shade the parts of the Moon's disc which lie within the Earth's umbra and penumbra, to depict lunar eclipses. Default: 0.
+* `solar_system_moon_penumbra_darkness` - The opacity of the darkening applied to the parts of the Moon's disc within the Earth's penumbra (when `solar_system_moon_earth_shadow` is set), for points where the Sun is entirely hidden by the Earth. The darkening is proportional to the fraction of the Sun's disc which is hidden. Default: 0.6.
+* `solar_system_moon_umbra_colour` - The colour of the parts of the Moon's disc which lie within the Earth's umbra (when `solar_system_moon_earth_shadow` is set). The colour is darkened towards the centre of the umbra. Default: 0.55,0.22,0.10.
 * `solar_system_show_moon_phase` - Boolean flag (0 or 1) indicating whether to show the Moon's phase (1), or show a simple marker (0).
 * `solar_system_sun_actual_size` - Boolean flag (0 or 1) indicating whether to show the Sun's actual size (true), or whether to give it a generic marker like the other planets (false). Default: 0.
 * `solar_system_sun_actual_size_scaling` - Scaling factor to apply to the actual size on the Sun and Moon when drawing them at actual size and phase. Default: 1.
 * `solar_system_sun_col` - The colour to use when drawing the Sun's actual size (when `solar_system_sun_actual_size` is turned on).
 * `solar_system_topocentric_correction` - Boolean flag (0 or 1) indicating whether to apply topocentric correction to the positions of solar system objects, based on `horizon_latitude` and `horizon_longitude`.
 * `star_allow_multiple_labels` - Boolean (0 or 1) indicating whether we allow multiple labels next to a single star. If false, we only include the highest-priority label for each object. Default: 0.
+* `star_label_bold` - Boolean (0 or 1) indicating whether we render the text labels next to stars in bold. Default: 0.
+* `star_label_size` - Relative font size to use for the text labels next to stars. This is applied in addition to `label_font_size_scaling`, which scales all labels. Default: 1.
 * `star_bayer_labels` - Boolean (0 or 1) indicating whether we label the Bayer numbers of stars. Default: 0.
 * `star_catalogue_numbers` - Boolean (0 or 1) indicating whether we label the catalogue numbers of stars. Default: 0.
 * `star_catalogue` - Select the star catalogue to use when showing the catalogue numbers of stars. Set to `hipparcos`, `ybsc` or `hd`. Default: `hipparcos`.
 * `star_clip_outline` - Boolean (0 or 1) indicating whether we clip a thin line around the edges of stars. This makes star clusters like M45 stand out better. Default: 0.
 * `star_col` - Colour to use when drawing stars. Default: `0,0,0`.
 * `star_flamsteed_labels` - Boolean (0 or 1) indicating whether we label the Flamsteed designations of stars. Default: 0.
+* `star_label_col` - Colour to use when labelling stars. Default: `0,0,0`.
 * `star_label_mag_min` - Do not label stars fainter than this magnitude limit. Default: unlimited.
 * `star_mag_labels` - Switch indicating how the magnitudes of stars are labelled. Options are `off` (no labels), `on` (display magnitudes), `aavso` (magnitude labels in the format used by the AAVSO: in 1/10th mag increments with no decimal points; only shown for stars with -0.2 < B-V < +0.7). Default: `off`.
 * `star_names` - Boolean (0 or 1) indicating whether we label the English names of stars. Default: 1.
@@ -370,7 +386,7 @@ The following settings can be included in a `StarCharter` configuration file:
 * `width` - The width of the star chart, in cm. Default: 16.5.
 * `x_label_slant` - A slant to apply to all labels on the horizontal axes. Default: 0.
 * `y_label_slant` - A slant to apply to all labels on the vertical axes. Default: 0.
-* `zodiacal_only` - Boolean (0 or 1) indicating whether we plot only the zodiacal constellations. Default: 0.
+* `zodiacal_only` - Select whether we plot only the zodiacal constellations. Set to `0` or `no` to plot all constellations; `1`, `yes` or `include_ophiuchus` to plot only the zodiacal constellations, counting Ophiuchus as one of them; or `exclude_ophiuchus` to plot only the 12 traditional zodiacal constellations. Default: 0.
 
 ## Specifying colours
 

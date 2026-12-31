@@ -1,7 +1,7 @@
 // label_arranger.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -29,19 +29,21 @@
 #include <gsl/gsl_math.h>
 
 #include "coreUtils/errorReport.h"
-#include "listTools/ltMemory.h"
 #include "settings/chart_config.h"
 #include "vectorGraphics/cairo_page.h"
 #include "vectorGraphics/label_arranger.h"
 
-//! string_make_permanent - Copy a string into a new malloced buffer
+//! string_malloc_copy - Copy a string into a new malloced buffer, which the caller must free
 //! \param [in] in - The input string to copy
-//! \return - A pointer to a new malloced buffer containing a copy of the input string
+//! \return - A pointer to a new malloced buffer containing a copy of the input string, or NULL if <in> is NULL
 
-char *string_make_permanent(const char *in) {
+char *string_malloc_copy(const char *in) {
     if (in == NULL) return NULL;
-    const int len = (int) strlen(in);
-    char *out = lt_malloc(len + 2);
+    char *out = (char *) malloc(strlen(in) + 1);
+    if (out == NULL) {
+        stch_fatal(__FILE__, __LINE__, "Malloc fail.");
+        exit(1);
+    }
     strcpy(out, in);
     return out;
 }
@@ -61,30 +63,201 @@ static void point_label_position_append(label_position *possible_positions, int 
     possible_positions[(*n)++] = position;
 }
 
+//! point_label_position_at_angle - Make a label position at a given angle from a point-like object, aligning the
+//! text so that it extends away from the object in that direction
+//! \param [in] x - The x position of the object (tangent plane angular coordinates)
+//! \param [in] y - The y position of the object (tangent plane angular coordinates)
+//! \param [in] angle - The direction of the label from the object, measured on the canvas (radians; zero is to the
+//! right, and angles increase clockwise, since canvas y coordinates increase downwards)
+//! \param [in] r - The distance of the label from the centre of the object (Cairo pixels)
+//! \param [in] penalty - The penalty for using this position
+//! \return - The label position
+
+static label_position point_label_position_at_angle(const double x, const double y, const double angle,
+                                                    const double r, const double penalty) {
+    const double c = cos(angle), sn = sin(angle);
+
+    // Directions within about 22 degrees of an axis keep the text centred across that axis
+    const double centre_threshold = 0.38;
+
+    // Text to the right of the object is left-aligned, and vice versa
+    const int h_align = (c > centre_threshold) ? -1 : ((c < -centre_threshold) ? 1 : 0);
+
+    // Text below the object hangs from the position, and text above it sits on the position
+    const int v_align = (sn > centre_threshold) ? -1 : ((sn < -centre_threshold) ? 1 : 0);
+
+    return (label_position) {x, y, 0, r * c, r * sn, h_align, v_align, penalty};
+}
+
+//! compare_doubles - Comparison function for sorting an array of doubles into ascending order with <qsort>
+//! \param [in] a_void - First value to compare
+//! \param [in] b_void - Second value to compare
+//! \return - Comparison of the two values
+
+static int compare_doubles(const void *a_void, const void *b_void) {
+    const double a = *(const double *) a_void;
+    const double b = *(const double *) b_void;
+    return (a > b) - (a < b);
+}
+
+//! label_gap - An angular gap between two of the lines leaving a point-like object
+typedef struct label_gap {
+    //! The direction of the middle of the gap (radians, canvas coordinates)
+    double centre;
+
+    //! The angular width of the gap (radians)
+    double width;
+} label_gap;
+
+//! compare_gaps_widest_first - Comparison function for sorting gaps into descending order of width with <qsort>
+//! \param [in] a_void - First gap to compare
+//! \param [in] b_void - Second gap to compare
+//! \return - Comparison of the widths of the two gaps
+
+static int compare_gaps_widest_first(const void *a_void, const void *b_void) {
+    const label_gap *a = a_void;
+    const label_gap *b = b_void;
+    return (a->width < b->width) - (a->width > b->width);
+}
+
+//! chart_label_gap_positions - Find the lines in the label collision map which leave a point-like object (such as
+//! the stick figures of constellations meeting at a star), and suggest label positions in the gaps between them.
+//! Positions are placed in the middle of each wide-enough gap, with two more either side of the middle in very wide
+//! gaps, widest gaps first.
+//! \param [out] possible_positions - Array to append the gap positions to
+//! \param [in|out] n - The number of positions already in <possible_positions>; incremented
+//! \param [in] p - A structure describing the status of the drawing surface, whose collision map holds the lines
+//! \param [in] s - Settings for the star chart we are drawing
+//! \param [in] x - The x position of the object (tangent plane angular coordinates)
+//! \param [in] y - The y position of the object (tangent plane angular coordinates)
+//! \param [in] offset - The distance of the label from the centre of the object (Cairo pixels). Lines with an end
+//! within this distance of the object are treated as leaving it.
+//! \param [in] penalty - The penalty for using these positions
+
+static void chart_label_gap_positions(label_position *possible_positions, int *n, const cairo_page *p,
+                                      const chart_config *s, const double x, const double y, const double offset,
+                                      const double penalty) {
+    // Gaps narrower than this are too narrow to hold a label
+    const double min_gap = 40 * M_PI / 180;
+
+    // Gaps wider than this get extra positions either side of their middle
+    const double wide_gap = 120 * M_PI / 180;
+
+    // Line segments shorter than this give an unreliable direction, and are ignored (Cairo pixels)
+    const double min_segment_length = 1;
+
+    // The most lines leaving the object which we consider
+    const int max_lines = 32;
+    double angles[max_lines];
+    int angle_count = 0;
+
+    // Position of the object on the canvas
+    double x_canvas, y_canvas;
+    fetch_canvas_coordinates(&x_canvas, &y_canvas, x, y, s);
+
+    // Find the directions of the lines with one end at the object
+    for (int i = 0; (i < p->exclusion_line_counter) && (angle_count < max_lines); i++) {
+        const exclusion_line *l = &p->exclusion_lines[i];
+        double x0, y0, x1, y1;
+        fetch_canvas_coordinates(&x0, &y0, l->x0, l->y0, s);
+        fetch_canvas_coordinates(&x1, &y1, l->x1, l->y1, s);
+
+        // Work out which end (if either) is at the object, and the direction towards the other end
+        double dx, dy;
+        if (hypot(x0 - x_canvas, y0 - y_canvas) < offset) {
+            dx = x1 - x_canvas;
+            dy = y1 - y_canvas;
+        } else if (hypot(x1 - x_canvas, y1 - y_canvas) < offset) {
+            dx = x0 - x_canvas;
+            dy = y0 - y_canvas;
+        } else {
+            continue;
+        }
+        if (hypot(dx, dy) < min_segment_length) continue;
+        angles[angle_count++] = atan2(dy, dx);
+    }
+
+    // If no lines leave the object, the standard positions already surround it evenly
+    if (angle_count == 0) return;
+
+    // Sort the lines by direction, and measure the gaps between neighbouring lines, wrapping around at 360 degrees
+    qsort(angles, angle_count, sizeof(double), compare_doubles);
+    label_gap gaps[max_lines];
+    for (int i = 0; i < angle_count; i++) {
+        const double start = angles[i];
+        const double end = (i + 1 < angle_count) ? angles[i + 1] : (angles[0] + 2 * M_PI);
+        gaps[i] = (label_gap) {(start + end) / 2, end - start};
+    }
+
+    // Suggest positions in the widest gaps first
+    qsort(gaps, angle_count, sizeof(label_gap), compare_gaps_widest_first);
+    int added = 0;
+    for (int i = 0; i < angle_count; i++) {
+        if (gaps[i].width < min_gap) break;
+
+        // Positions to try within this gap, as offsets from its middle
+        const double spread = gaps[i].width / 4;
+        const double offsets[3] = {0, -spread, spread};
+        const int offset_count = (gaps[i].width >= wide_gap) ? 3 : 1;
+
+        for (int j = 0; j < offset_count; j++) {
+            if ((added >= MAX_POINT_LABEL_GAP_POSITIONS) || (*n >= MAX_POINT_LABEL_POSITIONS)) return;
+            possible_positions[(*n)++] = point_label_position_at_angle(x, y, gaps[i].centre + offsets[j], offset,
+                                                                       penalty);
+            added++;
+        }
+    }
+}
+
 //! chart_label_point_positions - Populate a list of the possible positions for a text label next to a point-like
 //! object, such as a star or planet. In order of preference, these are: to the right, to the left, below and above
-//! the object, followed by the four diagonal directions.
+//! the object, followed by the four diagonal directions. Next come positions in the gaps between any lines leaving
+//! the object (such as constellation stick figures), which are more likely to be free when the standard positions
+//! are blocked. Finally, the eight standard directions are repeated further from the object, with a penalty, so that
+//! a label can move into nearby empty space when every position close to the object is blocked.
 //! \param [out] possible_positions - Array to populate with possible label positions. Must have space for at least
 //! <MAX_POINT_LABEL_POSITIONS> entries.
+//! \param [in] p - A structure describing the status of the drawing surface, whose collision map holds the lines
+//! drawn so far. If NULL, no gap positions are suggested.
+//! \param [in] s - Settings for the star chart we are drawing
 //! \param [in] x - The x position of the object (tangent plane angular coordinates)
 //! \param [in] y - The y position of the object (tangent plane angular coordinates)
 //! \param [in] offset - The distance of the label from the centre of the object (Cairo pixels)
 //! \return - The number of label positions written to <possible_positions>; at most <MAX_POINT_LABEL_POSITIONS>
 
-int chart_label_point_positions(label_position *possible_positions, const double x, const double y,
-                                const double offset) {
-    // The offset along each axis of the diagonal positions, so they are the same distance from the object
-    const double d = offset / M_SQRT2;
+int chart_label_point_positions(label_position *possible_positions, const cairo_page *p, const chart_config *s,
+                                const double x, const double y, const double offset) {
+    // How much further from the object the outer ring of positions lies, and the penalty for using it. The penalty
+    // is larger than the blocking score of most close-in positions, so the outer ring is only used when the close-in
+    // positions are blocked.
+    const double outer_ring_factor = 2;
+    const double outer_ring_penalty = 2;
+
+    // A small penalty for the gap positions, so that a free standard position is still preferred
+    const double gap_penalty = 0.25;
     int n = 0;
 
-    point_label_position_append(possible_positions, &n, (label_position){x, y, 0, offset, 0, -1, 0});
-    point_label_position_append(possible_positions, &n, (label_position){x, y, 0, -offset, 0, 1, 0});
-    point_label_position_append(possible_positions, &n, (label_position){x, y, 0, 0, offset, 0, -1});
-    point_label_position_append(possible_positions, &n, (label_position){x, y, 0, 0, -offset, 0, 1});
-    point_label_position_append(possible_positions, &n, (label_position){x, y, 0, d, -d, -1, 1});
-    point_label_position_append(possible_positions, &n, (label_position){x, y, 0, d, d, -1, -1});
-    point_label_position_append(possible_positions, &n, (label_position){x, y, 0, -d, -d, 1, 1});
-    point_label_position_append(possible_positions, &n, (label_position){x, y, 0, -d, d, 1, -1});
+    for (int ring = 0; ring < 2; ring++) {
+        const double r = (ring == 0) ? offset : (offset * outer_ring_factor);
+        const double penalty = (ring == 0) ? 0 : outer_ring_penalty;
+
+        // Between the close-in ring and the outer ring, suggest positions in the gaps between lines leaving the object
+        if ((ring == 1) && (p != NULL)) {
+            chart_label_gap_positions(possible_positions, &n, p, s, x, y, offset, gap_penalty);
+        }
+
+        // The offset along each axis of the diagonal positions, so they are the same distance from the object
+        const double d = r / M_SQRT2;
+
+        point_label_position_append(possible_positions, &n, (label_position){x, y, 0, r, 0, -1, 0, penalty});
+        point_label_position_append(possible_positions, &n, (label_position){x, y, 0, -r, 0, 1, 0, penalty});
+        point_label_position_append(possible_positions, &n, (label_position){x, y, 0, 0, r, 0, -1, penalty});
+        point_label_position_append(possible_positions, &n, (label_position){x, y, 0, 0, -r, 0, 1, penalty});
+        point_label_position_append(possible_positions, &n, (label_position){x, y, 0, d, -d, -1, 1, penalty});
+        point_label_position_append(possible_positions, &n, (label_position){x, y, 0, d, d, -1, -1, penalty});
+        point_label_position_append(possible_positions, &n, (label_position){x, y, 0, -d, -d, 1, 1, penalty});
+        point_label_position_append(possible_positions, &n, (label_position){x, y, 0, -d, d, 1, -1, penalty});
+    }
     return n;
 }
 
@@ -122,14 +295,18 @@ void chart_label_buffer(cairo_page *p, chart_config *s, const colour colour, con
 
     p->labels_buffer[p->labels_buffer_counter].s = s;
     p->labels_buffer[p->labels_buffer_counter].colour = colour;
-    p->labels_buffer[p->labels_buffer_counter].label = string_make_permanent(label);
+    p->labels_buffer[p->labels_buffer_counter].label = string_malloc_copy(label);
 
     // Copy list of possible positions
     p->labels_buffer[p->labels_buffer_counter].possible_position_count = possible_position_count;
 
-    p->labels_buffer[p->labels_buffer_counter].possible_positions = lt_malloc(
+    p->labels_buffer[p->labels_buffer_counter].possible_positions = (label_position *) malloc(
         possible_position_count * sizeof(label_position)
     );
+    if ((possible_position_count > 0) && (p->labels_buffer[p->labels_buffer_counter].possible_positions == NULL)) {
+        stch_fatal(__FILE__, __LINE__, "Malloc fail.");
+        exit(1);
+    }
     memcpy(p->labels_buffer[p->labels_buffer_counter].possible_positions,
            possible_positions,
            possible_position_count * sizeof(label_position)
@@ -143,9 +320,38 @@ void chart_label_buffer(cairo_page *p, chart_config *s, const colour colour, con
     p->labels_buffer[p->labels_buffer_counter].extra_margin = extra_margin;
     p->labels_buffer[p->labels_buffer_counter].priority = priority;
     p->labels_buffer[p->labels_buffer_counter].must_display = must_display;
+    p->labels_buffer[p->labels_buffer_counter].tolerated_collision_cost = 0;
+    p->labels_buffer[p->labels_buffer_counter].minor_collision_limit = 0;
     p->labels_buffer[p->labels_buffer_counter].add_to_collision_map = add_to_collision_map;
     p->labels_buffer[p->labels_buffer_counter].buffer_index = p->labels_buffer_counter;
     p->labels_buffer_counter++;
+}
+
+//! chart_label_buffer_tolerate_collisions - Allow the text label most recently buffered via <chart_label_buffer> to
+//! be placed where it overlaps things in the label collision map, provided the cost of the overlaps (as worked out by
+//! <chart_label_collision_cost>) is no more than a given amount, if there is no position where it overlaps nothing.
+//! This only affects labels which are not required to be displayed; those which are can be placed anywhere.
+//! \param [in|out] p - A structure describing the status of the drawing surface
+//! \param [in] tolerated_collision_cost - The largest cost of overlaps to accept. For example, a value less than
+//! one allows a label to cross lines, but not to overlap stars or other labels.
+
+void chart_label_buffer_tolerate_collisions(cairo_page *p, const double tolerated_collision_cost) {
+    if (p->labels_buffer_counter < 1) return;
+    p->labels_buffer[p->labels_buffer_counter - 1].tolerated_collision_cost = tolerated_collision_cost;
+}
+
+//! chart_label_buffer_allow_minor_collisions - Allow the text label most recently buffered via <chart_label_buffer>
+//! to be placed where it overlaps things in the label collision map, even when other positions overlap nothing,
+//! provided the cost of the overlaps (as worked out by <chart_label_collision_cost>) is no more than a given amount.
+//! The cost of the overlaps is added to the position's score (see <chart_label>), so such a position is only used
+//! when the positions which overlap nothing carry a larger penalty, e.g. because they are further from the object
+//! being labelled. This keeps labels close to the objects they label, at the expense of crossing lines or faint stars.
+//! \param [in|out] p - A structure describing the status of the drawing surface
+//! \param [in] minor_collision_limit - The largest cost of overlaps to accept in preference to other positions
+
+void chart_label_buffer_allow_minor_collisions(cairo_page *p, const double minor_collision_limit) {
+    if (p->labels_buffer_counter < 1) return;
+    p->labels_buffer[p->labels_buffer_counter - 1].minor_collision_limit = minor_collision_limit;
 }
 
 //! chart_label_sorter - Sort all of the text labels which have been buffered via calls to <chart_label_buffer> into
@@ -177,6 +383,23 @@ int chart_label_sorter(const void *a_void, const void *b_void) {
 
 void chart_add_label_exclusion(cairo_page *p, const chart_config *s, const double x_min, const double x_max,
                                const double y_min, const double y_max) {
+    chart_add_label_exclusion_weighted(p, s, x_min, x_max, y_min, y_max, 1);
+}
+
+//! chart_add_label_exclusion_weighted - Add an exclusion region where text labels should not be placed, giving the
+//! cost of a label overlapping it when there is no position where the label overlaps nothing (see
+//! <chart_label_collision_cost>).
+//! \param [in|out] p - A structure describing the status of the drawing surface
+//! \param [in] s - Settings for the star chart we are drawing
+//! \param [in] x_min - The left extent of the exclusion rectangle
+//! \param [in] x_max - The right extent of the exclusion rectangle
+//! \param [in] y_min - The top extent of the exclusion rectangle
+//! \param [in] y_max - The bottom extent of the exclusion rectangle
+//! \param [in] weight - The cost of a label overlapping this region. Labels and most objects have a cost of one.
+
+void chart_add_label_exclusion_weighted(cairo_page *p, const chart_config *s, const double x_min, const double x_max,
+                                        const double y_min, const double y_max, const double weight) {
+    p->exclusion_regions[p->exclusion_region_counter].weight = weight;
     p->exclusion_regions[p->exclusion_region_counter].x_min = x_min;
     p->exclusion_regions[p->exclusion_region_counter].x_max = x_max;
     p->exclusion_regions[p->exclusion_region_counter].y_min = y_min;
@@ -211,13 +434,16 @@ void chart_add_label_exclusion(cairo_page *p, const chart_config *s, const doubl
 //! \param [in] y0 - The y coordinate of the start of the line segment (star chart angular coordinates)
 //! \param [in] x1 - The x coordinate of the end of the line segment (star chart angular coordinates)
 //! \param [in] y1 - The y coordinate of the end of the line segment (star chart angular coordinates)
+//! \param [in] weight - The cost of a label being struck through by this line, relative to overlapping a star or
+//! another label
 
 void chart_add_label_exclusion_line(cairo_page *p, const double x0, const double y0,
-                                    const double x1, const double y1) {
+                                    const double x1, const double y1, const double weight) {
     p->exclusion_lines[p->exclusion_line_counter].x0 = x0;
     p->exclusion_lines[p->exclusion_line_counter].y0 = y0;
     p->exclusion_lines[p->exclusion_line_counter].x1 = x1;
     p->exclusion_lines[p->exclusion_line_counter].y1 = y1;
+    p->exclusion_lines[p->exclusion_line_counter].weight = weight;
     p->exclusion_line_counter++;
 
     // Check for buffer overrun
@@ -226,17 +452,17 @@ void chart_add_label_exclusion_line(cairo_page *p, const double x0, const double
     }
 }
 
-//! line_intersects_rectangle - Test whether a line segment passes through any part of a rectangle, using the
-//! Liang-Barsky line clipping algorithm
+//! line_length_in_rectangle - Work out the length of the part of a line segment which passes through a rectangle,
+//! using the Liang-Barsky line clipping algorithm
 //! \param [in] l - The line segment
 //! \param [in] x_min - The left edge of the rectangle
 //! \param [in] x_max - The right edge of the rectangle
 //! \param [in] y_min - The top edge of the rectangle
 //! \param [in] y_max - The bottom edge of the rectangle
-//! \return - Boolean indicating whether the line segment passes through the rectangle
+//! \return - The length of line segment inside the rectangle, or -1 if it does not pass through the rectangle
 
-static int line_intersects_rectangle(const exclusion_line *l, const double x_min, const double x_max,
-                                     const double y_min, const double y_max) {
+static double line_length_in_rectangle(const exclusion_line *l, const double x_min, const double x_max,
+                                       const double y_min, const double y_max) {
     const double dx = l->x1 - l->x0;
     const double dy = l->y1 - l->y0;
 
@@ -251,19 +477,32 @@ static int line_intersects_rectangle(const exclusion_line *l, const double x_min
     for (int i = 0; i < 4; i++) {
         if (p[i] == 0) {
             // Line runs parallel to this edge; reject it if it lies outside
-            if (q[i] < 0) return 0;
+            if (q[i] < 0) return -1;
         } else {
             const double t = q[i] / p[i];
             if (p[i] < 0) {
-                if (t > t1) return 0;
+                if (t > t1) return -1;
                 if (t > t0) t0 = t;
             } else {
-                if (t < t0) return 0;
+                if (t < t0) return -1;
                 if (t < t1) t1 = t;
             }
         }
     }
-    return 1;
+    return (t1 - t0) * hypot(dx, dy);
+}
+
+//! line_intersects_rectangle - Test whether a line segment passes through any part of a rectangle
+//! \param [in] l - The line segment
+//! \param [in] x_min - The left edge of the rectangle
+//! \param [in] x_max - The right edge of the rectangle
+//! \param [in] y_min - The top edge of the rectangle
+//! \param [in] y_max - The bottom edge of the rectangle
+//! \return - Boolean indicating whether the line segment passes through the rectangle
+
+static int line_intersects_rectangle(const exclusion_line *l, const double x_min, const double x_max,
+                                     const double y_min, const double y_max) {
+    return line_length_in_rectangle(l, x_min, x_max, y_min, y_max) >= 0;
 }
 
 //! chart_check_label_exclusion - Check whether a new label collides with anything in the label collision map: the
@@ -298,6 +537,42 @@ int chart_check_label_exclusion(const cairo_page *p, const double x_min, const d
         }
     }
     return collision;
+}
+
+//! chart_label_collision_cost - Work out how badly a new label would clash with the things in the label collision map.
+//! Each exclusion region it overlaps (labels already rendered, and objects such as stars) costs its weight, which is
+//! one except for faint stars. Lines that
+//! labels must avoid cost less, since text written across a thin line is still readable, whereas text over a star, a
+//! deep sky object symbol or another label is not. Each line costs its weight multiplied by the length of line
+//! inside the label, measured in units of the label's height, so a line which crosses a label from top to bottom
+//! costs much less than one which runs along it.
+//! \param [in] p - A structure describing the status of the drawing surface
+//! \param [in] x_min - The left edge of the new label
+//! \param [in] x_max - The right edge of the new label
+//! \param [in] y_min - The top edge of the new label
+//! \param [in] y_max - The bottom edge of the new label
+//! \return - The cost of the clashes
+
+static double chart_label_collision_cost(const cairo_page *p, const double x_min, const double x_max,
+                                         const double y_min, const double y_max) {
+    const double label_height = y_max - y_min;
+    double collisions = 0;
+    for (int i = 0; i < p->exclusion_region_counter; i++) {
+        if (
+            (x_max > p->exclusion_regions[i].x_min) &&
+            (x_min < p->exclusion_regions[i].x_max) &&
+            (y_max > p->exclusion_regions[i].y_min) &&
+            (y_min < p->exclusion_regions[i].y_max)
+        ) {
+            collisions += p->exclusion_regions[i].weight;
+        }
+    }
+    for (int i = 0; i < p->exclusion_line_counter; i++) {
+        const exclusion_line *l = &p->exclusion_lines[i];
+        const double length = line_length_in_rectangle(l, x_min, x_max, y_min, y_max);
+        if ((length >= 0) && (label_height > 0)) collisions += l->weight * length / label_height;
+    }
+    return collisions;
 }
 
 //! label_placement - The geometry of a text label placed at one of its possible positions
@@ -400,9 +675,11 @@ static int chart_label_placement(const chart_config *s, const char *label, const
         y_min = tmp;
     }
 
-    // Work out how much space to allow around this label
-    const double x_margin = margin * (x_max - x_min) * (extra_margin + 1.);
+    // Work out how much space to allow around this label. Both margins scale with the height of the text, not its
+    // width, since a margin proportional to the width would grow with the length of the label. Long labels, such as
+    // the names of stars, would then overlap the object they are labelling, even when placed beside it.
     const double y_margin = margin * (y_max - y_min) * 2.3 * (extra_margin + 1.);
+    const double x_margin = y_margin;
 
     // Enlarge bounding box by margin
     out->x_min = x_min - x_margin;
@@ -442,7 +719,16 @@ static void chart_label_select_font(const chart_config *s, const double font_siz
 //! \param [in] font_italic - Boolean indicating whether to render label in italic
 //! \param [in] extra_margin - Expand the margin around this label by the given numerical factor
 //! \param [in] must_display - Boolean indicating that this label must be displayed, even if it collides with other
-//! labels or goes off the edge of the plot. A position which avoids both of these is still used if one is available.
+//! labels or goes off the edge of the plot. A position which avoids both of these is still used if one is available;
+//! otherwise the label goes wherever it overlaps the fewest things, avoiding the edges of the plot if possible.
+//! \param [in] tolerated_collision_cost - For labels which are not required to be displayed, if there is no position
+//! where the label overlaps nothing, it may be placed where the cost of its overlaps (as worked out by
+//! <chart_label_collision_cost>) is no more than this. It is still never placed where it would go off the edge of the
+//! plot. Zero means that such labels are only placed where they overlap nothing.
+//! \param [in] minor_collision_limit - Positions where the label overlaps things, at a cost (as worked out by
+//! <chart_label_collision_cost>) of no more than this, are considered alongside positions where it overlaps nothing.
+//! The cost of the overlaps, multiplied by <minor_collision_penalty>, is added to the position's score. Zero means
+//! that positions which overlap anything are only used if no position overlaps nothing.
 //! \param [in] add_to_collision_map - Boolean indicating whether to add this label to the collision map, so that
 //! labels rendered later avoid it
 //! \param [in] position_blocking - For each entry in <possible_positions>, a score for how much placing the label
@@ -454,17 +740,29 @@ static void chart_label_select_font(const chart_config *s, const double font_siz
 int chart_label(cairo_page *p, chart_config *s, const colour colour, const char *label,
                 const label_position *possible_positions, const int possible_position_count, const int multiple_labels,
                 const int make_background, const double font_size, const int font_bold, const int font_italic,
-                const double extra_margin, const int must_display, const int add_to_collision_map,
-                const double *position_blocking) {
+                const double extra_margin, const int must_display, const double tolerated_collision_cost,
+                const double minor_collision_limit, const int add_to_collision_map, const double *position_blocking) {
     // Select font
     chart_label_select_font(s, font_size, font_bold, font_italic);
 
-    // Search the possible positions in up to three passes, relaxing the constraints on each pass:
-    // pass 0 - the label must lie within the plot, and must not collide with any previous label;
-    // pass 1 - the label must not collide with any previous label, but may go outside the edges of the plot;
-    // pass 2 - any position is accepted.
-    // Labels which are not required to be displayed are only placed in pass 0.
-    const int pass_count = must_display ? 3 : 1;
+    // Search the possible positions in up to two passes:
+    // pass 0 - the label must lie within the plot, and must not collide with anything in the collision map, except
+    //          for minor overlaps costing no more than <minor_collision_limit>, which add to the position's score;
+    // pass 1 - any position is accepted, but each thing in the collision map that the label would overlap adds a
+    //          large cost (smaller for lines than for stars, symbols and other labels; see
+    //          <chart_label_collision_cost>), and going outside the edges of the plot (where the label would be
+    //          clipped) adds a much larger one, so that labels are only clipped if every position clips. The label
+    //          goes wherever these costs are smallest.
+    // Labels which are not required to be displayed are only placed in pass 1 if they tolerate some overlaps, and then
+    // only where the cost of their overlaps is within <tolerated_collision_cost> and they do not go off the plot.
+    const int pass_count = (must_display || (tolerated_collision_cost > 0)) ? 2 : 1;
+    const double collision_cost = 1000;
+    const double off_plot_cost = 1e6;
+
+    // In pass 0, the score added per unit cost of minor overlaps. A label crossing a stick figure from top to bottom
+    // (cost 0.3), or covering a faint star (cost 0.2), scores less than a label in the outer ring of positions around
+    // a star (penalty 2), so labels stay next to their stars where they can.
+    const double minor_collision_penalty = 4;
     label_placement placement = {0};
     int found = 0;
     double best_score = 0;
@@ -474,28 +772,47 @@ int chart_label(cairo_page *p, chart_config *s, const colour colour, const char 
         for (int position_count = 0; position_count < possible_position_count; position_count++) {
             const label_position pos = possible_positions[position_count];
             // Score this position by its penalty, plus how much it would obstruct the labels still to be placed
-            const double score = pos.penalty +
-                                 ((position_blocking != NULL) ? position_blocking[position_count] : 0);
+            double score = pos.penalty +
+                           ((position_blocking != NULL) ? position_blocking[position_count] : 0);
 
-            // Skip positions which score no better than the best acceptable one found so far
-            if (found && (score >= best_score)) continue;
+            // Skip positions which score no better than the best acceptable one found so far. In the last pass the
+            // score also depends on what the label would overlap, so this check has to wait until that is known.
+            if (found && (pass == 0) && (score >= best_score)) continue;
 
             // Work out where the label would go at this position, rejecting positions which are not finite
             label_placement candidate;
             if (chart_label_placement(s, label, pos, multiple_labels, extra_margin, &candidate) != 0) continue;
 
-            // Do not allow label positions which go outside edges of the plot
-            if ((pass < 1) && (
-                (candidate.x_min < s->x_min) || (candidate.x_max > s->x_max) ||
-                (candidate.y_min < s->y_min) || (candidate.y_max > s->y_max))) {
-                continue;
-            }
+            // Does this position go outside the edges of the plot?
+            const int off_plot = (candidate.x_min < s->x_min) || (candidate.x_max > s->x_max) ||
+                                 (candidate.y_min < s->y_min) || (candidate.y_max > s->y_max);
 
-            // Reject label if it collides with one we've already rendered
-            // We do collision detection without applying rotation, to keep things simple
-            if ((pass < 2) && chart_check_label_exclusion(p, candidate.x_min, candidate.x_max,
-                                                          candidate.y_min, candidate.y_max)) {
-                continue;
+            if (pass == 0) {
+                // Do not allow label positions which go outside edges of the plot
+                if (off_plot) continue;
+
+                // Reject label if it collides with one we've already rendered, unless the overlaps are minor and this
+                // label accepts them. We do collision detection without applying rotation, to keep things simple.
+                if (chart_check_label_exclusion(p, candidate.x_min, candidate.x_max,
+                                                candidate.y_min, candidate.y_max)) {
+                    if (minor_collision_limit <= 0) continue;
+                    const double cost = chart_label_collision_cost(p, candidate.x_min, candidate.x_max,
+                                                                   candidate.y_min, candidate.y_max);
+                    if (cost > minor_collision_limit) continue;
+                    score += minor_collision_penalty * cost;
+                    if (found && (score >= best_score)) continue;
+                }
+            } else {
+                // Any position is accepted, but add the costs of whatever it overlaps or clips
+                const double cost = chart_label_collision_cost(p, candidate.x_min, candidate.x_max,
+                                                               candidate.y_min, candidate.y_max);
+
+                // Labels which are not required to be displayed only accept limited overlaps, and must not be clipped
+                if ((!must_display) && (off_plot || (cost > tolerated_collision_cost))) continue;
+
+                score += collision_cost * cost;
+                if (off_plot) score += off_plot_cost;
+                if (found && (score >= best_score)) continue;
             }
 
             // Label position is acceptable, and is the best scoring found so far
@@ -522,7 +839,7 @@ int chart_label(cairo_page *p, chart_config *s, const colour colour, const char 
     cairo_rotate(s->cairo_draw, placement.rotation * M_PI / 180);
 
     // If <make_background> is set, we smear the background around the label with a dark colour
-    if (make_background && s->plot_galaxy_map) {
+    if (make_background && s->label_shadow && s->plot_galaxy_map) {
         const double offset = 0.2 * s->mm;
         cairo_set_source_rgba(s->cairo_draw,
                               s->galaxy_col0.red, s->galaxy_col0.grn, s->galaxy_col0.blu,
@@ -757,14 +1074,19 @@ void chart_label_unbuffer(cairo_page *p) {
         const label_buffer_item *x = &p->labels_buffer[i];
         chart_label(p, x->s, x->colour, x->label, x->possible_positions, x->possible_position_count,
                     x->multiple_labels, x->make_background, x->font_size, x->font_bold, x->font_italic,
-                    x->extra_margin, x->must_display, x->add_to_collision_map,
+                    x->extra_margin, x->must_display, x->tolerated_collision_cost, x->minor_collision_limit,
+                    x->add_to_collision_map,
                     blocking + label_first_candidate[i]);
     }
 
     free((void *) blocking);
     free(label_first_candidate);
 
-    // Clear out label buffer
+    // Clear out label buffer, freeing the copies of the label text and possible positions we made when buffering them
+    for (int i = 0; i < p->labels_buffer_counter; i++) {
+        free(p->labels_buffer[i].label);
+        free(p->labels_buffer[i].possible_positions);
+    }
     p->labels_buffer_counter = 0;
     p->exclusion_region_counter = 0;
     p->exclusion_line_counter = 0;

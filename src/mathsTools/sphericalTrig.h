@@ -1,7 +1,7 @@
 // SphericalTrig.h
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,11 +16,13 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #ifndef SPHERICALTRIG_H
 #define SPHERICALTRIG_H 1
+
+double safe_asin(double x);
 
 double angDist_ABC(double xa, double ya, double za, double xb, double yb, double zb, double xc, double yc, double zc);
 

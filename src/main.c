@@ -1,7 +1,7 @@
 // main.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdio.h>
@@ -34,7 +34,7 @@
 #include "ephemCalc/magnitudeEstimate.h"
 #include "ephemCalc/orbitalElements.h"
 
-#include "listTools/ltMemory.h"
+#include "astroGraphics/galaxyMap.h"
 
 #include "settings/chart_config.h"
 #include "settings/read_config.h"
@@ -63,7 +63,6 @@ int main(int argc, const char **argv) {
 
     // Initialise sub-modules
     if (DEBUG) stch_log("Initialising StarCharter");
-    lt_memoryInit(&stch_error, &stch_log);
 
     // Turn off GSL's automatic error handler
     gsl_set_error_handler_off();
@@ -138,9 +137,9 @@ int main(int argc, const char **argv) {
     }
 
     // Open and read the input configuration file
-    read_configuration_file(have_filename ? filename : NULL, 0,
-                            &got_chart, chart_defaults,
-                            this_chart_config, &settings_destination);
+    const int status = read_configuration_file(have_filename ? filename : NULL, 0,
+                                               &got_chart, chart_defaults,
+                                               this_chart_config, &settings_destination);
 
     // Render final star chart
     if (got_chart) render_chart(this_chart_config);
@@ -151,8 +150,10 @@ int main(int argc, const char **argv) {
     jpl_shutdown();
     magnitudeEstimate_shutdown();
     orbitalElements_shutdown();
-    lt_freeAll(0);
-    lt_memoryStop();
+    galaxy_map_shutdown();
     if (DEBUG) stch_log("Terminating normally.");
-    return 0;
+
+    // If there was a mistake in the configuration file, any lines after the mistake were ignored, so the final star
+    // chart may not be as the user intended. Indicate this via our exit status.
+    return status;
 }

@@ -1,7 +1,7 @@
 // ephemeris.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -322,18 +322,30 @@ int ephemerides_fetch(ephemeris **ephemeris_data_out, distance_sort **ephemeris_
 }
 
 
+//! ephemeris_list_free - Free memory allocated to store an array of ephemerides for solar system objects
+//! \param [in|out] ephemeris_list - The array of ephemerides to free, which is set to NULL
+//! \param [in] ephemeris_count - The number of ephemerides in the array
+
+static void ephemeris_list_free(ephemeris **ephemeris_list, const int ephemeris_count) {
+    if (*ephemeris_list == NULL) return;
+    for (int i = 0; i < ephemeris_count; i++) {
+        ephemeris *e = &(*ephemeris_list)[i];
+        if (e->data == NULL) continue;
+
+        // Free the text labels attached to points along this ephemeris
+        for (int j = 0; j < e->point_count; j++) free(e->data[j].text_label);
+        free(e->data);
+    }
+    free(*ephemeris_list);
+    *ephemeris_list = NULL;
+}
+
 //! ephemerides_free - Free memory allocated to store ephemeride data for solar system objects
 //! \param [in|out] s - A <chart_config> structure defining the properties of the star chart to be drawn.
 
 void ephemerides_free(chart_config *s) {
-    int i;
-    for (i = 0; i < s->ephemeris_final_count; i++) {
-        if (s->ephemeris_data[i].data != NULL) {
-            free(s->ephemeris_data[i].data);
-        }
-    }
-    free(s->ephemeris_data);
-    s->ephemeris_data = NULL;
+    ephemeris_list_free(&s->ephemeris_data, s->ephemeris_final_count);
+    ephemeris_list_free(&s->solar_system_ephemeris_data, s->solar_system_final_count);
 }
 
 //! ephemerides_autoscale_show_config - Display the configuration settings chosen by the autoscaling logic
@@ -534,7 +546,7 @@ void ephemerides_autoscale_plot(chart_config *s, const int total_ephemeris_point
     // Peel back sky coverage east and west from anti-centre until an ephemeris is reached
 
     // Find minimum RA used, wrapping around the RA=24h
-    int ra_bin_min = ra_anti_centre_bin + 1;
+    int ra_bin_min = (ra_anti_centre_bin + 1) % ra_bins;
     while (!ra_usage[ra_bin_min]) {
         // If we reach the centroid of the chart, something has gone wrong
         if (ra_bin_min == ra_centre_bin) {
@@ -789,6 +801,7 @@ void ephemerides_add_manual_text_labels(chart_config *s) {
 
         // Clear any existing labels from this ephemeris track
         for (int line_counter = 0; line_counter < e->point_count; line_counter++) {
+            free(e->data[line_counter].text_label);
             e->data[line_counter].text_label = NULL;
             e->data[line_counter].sub_month_label = 0;
         }
@@ -821,7 +834,7 @@ void ephemerides_add_manual_text_labels(chart_config *s) {
             if (e->data[index].text_label != NULL) continue;
 
             // Attach requested label to this ephemeris point
-            e->data[index].text_label = string_make_permanent(s->ephemeris_epoch_labels[j]);
+            e->data[index].text_label = string_malloc_copy(s->ephemeris_epoch_labels[j]);
             e->data[index].sub_month_label = 0;
         }
     }
@@ -848,6 +861,7 @@ void ephemerides_add_equally_spaced_text_labels(const chart_config *s) {
 
         // Clear any existing labels from this ephemeris track
         for (int line_counter = 0; line_counter < line_count; line_counter++) {
+            free(e->data[line_counter].text_label);
             e->data[line_counter].text_label = NULL;
             e->data[line_counter].sub_month_label = 0;
         }
@@ -878,7 +892,7 @@ void ephemerides_add_equally_spaced_text_labels(const chart_config *s) {
             // Use the format, e.g. 1 Jan
             snprintf(label, FNAME_LENGTH, "%d %.3s", day, get_month_name(month));
 
-            e->data[index].text_label = string_make_permanent(label);
+            e->data[index].text_label = string_malloc_copy(label);
             e->data[index].sub_month_label = 0;
         }
     }
@@ -958,7 +972,7 @@ void ephemerides_add_automatic_text_labels(const chart_config *s) {
 
             // Decide whether to show this label. Do so if we've just entered a new month.
             if ((label[0] != '\0') && (strncmp(label, previous_label, 3) != 0)) {
-                s->ephemeris_data[i].data[line_counter].text_label = string_make_permanent(label);
+                s->ephemeris_data[i].data[line_counter].text_label = string_malloc_copy(label);
                 s->ephemeris_data[i].data[line_counter].sub_month_label = sub_month_label;
 
                 // Keep track of the previous label we have shown on this track, which we use to decide when to
@@ -1275,10 +1289,8 @@ void plot_ephemeris(chart_config *s, line_drawer *ld, cairo_page *page, const in
 
         // Loop over the points in the ephemeris, and draw a line across the star chart
         for (int i = 0; i < e->point_count; i++) {
-            // Work out the coordinates of each ephemeris data point on the plotting canvas
-            if ((x[i] < s->x_min) || (x[i] > s->x_max) || (y[i] < s->y_min) || (y[i] > s->y_max)) continue;
-
-            // Add this point to the line we are tracing
+            // Add this point to the line we are tracing. This includes points which lie off the edge of the star chart,
+            // so that the line extends to the edge, and is broken if the object leaves the chart and later returns
             ld_point(ld, x[i], y[i], NULL);
         }
 
@@ -1302,31 +1314,25 @@ void plot_ephemeris(chart_config *s, line_drawer *ld, cairo_page *page, const in
             // This can be NaN when ephemeris track is the same twice running; deal gracefully with it
             const double theta_this = gsl_finite(theta[i]) ? theta[i] : 0.0;
 
-            // Add point to label exclusion region so that labels don't collide with it
-            page->exclusion_regions[page->exclusion_region_counter].x_min = x[i] - tick_len_radians * 0.1;
-            page->exclusion_regions[page->exclusion_region_counter].x_max = x[i] + tick_len_radians * 0.1;
-            page->exclusion_regions[page->exclusion_region_counter].y_min = y[i] - tick_len_radians * 0.1;
-            page->exclusion_regions[page->exclusion_region_counter].y_max = y[i] + tick_len_radians * 0.1;
-            page->exclusion_region_counter++;
-
-            // Check for buffer overrun
-            if (page->exclusion_region_counter >= MAX_EXCLUSION_REGIONS) {
-                stch_fatal(__FILE__, __LINE__, "Exceeded maximum label exclusion regions");
+            // Ignore points which are off the side of the star chart, or which could not be projected
+            if ((!gsl_finite(x[i])) || (!gsl_finite(y[i])) ||
+                (x[i] < s->x_min) || (x[i] > s->x_max) || (y[i] < s->y_min) || (y[i] > s->y_max)) {
+                continue;
             }
+
+            // Add point to label exclusion region so that labels don't collide with it
+            chart_add_label_exclusion(page, s,
+                                      x[i] - tick_len_radians * 0.1, x[i] + tick_len_radians * 0.1,
+                                      y[i] - tick_len_radians * 0.1, y[i] + tick_len_radians * 0.1);
 
             // Make tick mark
             if (e->data[i].text_label != NULL) {
                 const double theta_deg = theta_this * 180 / M_PI;
 
-                // Reject this tick mark if it's off the side of the star chart
-                if ((x[i] < s->x_min) || (x[i] > s->x_max) || (y[i] < s->y_min) || (y[i] > s->y_max)) continue;
-
                 // Add tick mark to label exclusion region so that labels don't collide with it
-                page->exclusion_regions[page->exclusion_region_counter].x_min = x[i] - tick_len_radians * 0.4;
-                page->exclusion_regions[page->exclusion_region_counter].x_max = x[i] + tick_len_radians * 0.4;
-                page->exclusion_regions[page->exclusion_region_counter].y_min = y[i] - tick_len_radians * 0.4;
-                page->exclusion_regions[page->exclusion_region_counter].y_max = y[i] + tick_len_radians * 0.4;
-                page->exclusion_region_counter++;
+                chart_add_label_exclusion(page, s,
+                                          x[i] - tick_len_radians * 0.4, x[i] + tick_len_radians * 0.4,
+                                          y[i] - tick_len_radians * 0.4, y[i] + tick_len_radians * 0.4);
 
                 // Draw tick mark
                 ld_pen_up(ld, GSL_NAN, GSL_NAN, NULL, 1);
@@ -1377,10 +1383,8 @@ void plot_ephemeris(chart_config *s, line_drawer *ld, cairo_page *page, const in
 
             // Loop over the points in the ephemeris, and draw a line across the star chart
             for (int i = 0; i < e->point_count; i++) {
-                // Check that ephemeris data point is within the bounds of the plotting canvas
-                if ((x[i] < s->x_min) || (x[i] > s->x_max) || (y[i] < s->y_min) || (y[i] > s->y_max)) continue;
-
-                // Add this point to the line we are tracing
+                // Add this point to the line we are tracing. This includes points which lie off the edge of the star
+                // chart, so that the line extends to the edge, and is broken if the object leaves the chart and returns
                 ld_point(ld, x[i], y[i], NULL);
             }
 
@@ -1461,16 +1465,17 @@ void plot_ephemeris(chart_config *s, line_drawer *ld, cairo_page *page, const in
                     // Show Moon with representation of phase
                     draw_moon(s, page, colour_label_final, x[i], y[i],
                               e->data[i].ra, e->data[i].dec, e->data[i].angular_size,
-                              e->data[i].jd, e->data[i].text_label);
+                              e->data[i].jd, e->data[i].text_label, 0);
                 } else if (is_sun && s->solar_system_sun_actual_size) {
                     // Show Sun at actual scale
                     draw_sun(s, page, colour_label_final, x[i], y[i], e->data[i].angular_size,
-                             e->data[i].text_label);
+                             e->data[i].text_label, 0);
                 } else {
                     // If object is fainter than mag limit, then ensure the splodge we draw is not too small
                     const double mag_size = gsl_min(e->data[i].mag, s->ephemeris_minimum_size);
 
-                    // Calculate the radius of this object on tha canvas, following the same magnitude scheme as for stars
+                    // Calculate the radius of this object on tha canvas, following the same magnitude scheme as for
+                    // stars
                     const double mag_reference = (mag_size < s->mag_max) ? (s->mag_max) : mag_size;
                     const double size_inches = get_star_size(s, mag_reference);
 
@@ -1494,7 +1499,7 @@ void plot_ephemeris(chart_config *s, line_drawer *ld, cairo_page *page, const in
                     // Draw a circular splodge on the star chart
                     draw_solar_system_object(s, page, colour_final, colour_label_final,
                                              mag_size, x[i], y[i], is_comet, sun_pa,
-                                             e->data[i].text_label, &priority, must_display, 0,
+                                             e->data[i].text_label, &priority, must_display, 0, 1, 0,
                                              &possible_positions_count, possible_positions);
                 }
 
@@ -1641,7 +1646,7 @@ double draw_ephemeris_table(const chart_config *s, double legend_y_pos, const in
             // Force an update to the table if the brightness of the object has changed considerably
             int force_display = 0;
             if ((fabs(e->data[j].mag - latest_mag_displayed) > 1) &&
-                ((day == 1) || (day == 7) || (day == 15) || (day != 21))) {
+                ((day == 1) || (day == 7) || (day == 15) || (day == 21))) {
                 force_display = 1;
                 latest_mag_displayed = e->data[j].mag;
             }

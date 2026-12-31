@@ -1,7 +1,7 @@
 // sphericalTrig.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <math.h>
@@ -25,6 +25,17 @@
 #include <gsl/gsl_math.h>
 
 #include "mathsTools/sphericalTrig.h"
+
+//! safe_asin - Calculate the inverse sine of a number which should be in the range -1 to 1, but which may lie slightly
+//! outside it because of rounding errors. This often happens at the poles of coordinate systems.
+//! \param [in] x - Number to take the inverse sine of
+//! \return Inverse sine (radians)
+
+double safe_asin(const double x) {
+    // Return NaN if the input is NaN
+    if (!gsl_finite(x)) return GSL_NAN;
+    return asin(gsl_max(-1, gsl_min(1, x)));
+}
 
 //! angDist_ABC - Calculate the angle between the lines BA and BC, measured at B
 //! \param [in] xa - Cartesian coordinates of point A
@@ -41,15 +52,16 @@
 double angDist_ABC(const double xa, const double ya, const double za,
                    const double xb, const double yb, const double zb,
                    const double xc, const double yc, const double zc) {
-    const double AB2 = gsl_pow_2(xa - xb) + gsl_pow_2(ya - yb) + gsl_pow_2(za - zb);
-    const double BC2 = gsl_pow_2(xb - xc) + gsl_pow_2(yb - yc) + gsl_pow_2(zb - zc);
-    const double CA2 = gsl_pow_2(xc - xa) + gsl_pow_2(yc - ya) + gsl_pow_2(zc - za);
+    // Direction vectors from B to A, and from B to C
+    const double ux = xa - xb, uy = ya - yb, uz = za - zb;
+    const double vx = xc - xb, vy = yc - yb, vz = zc - zb;
 
-    // Use the cosine rule
-    const double cosine = (AB2 + BC2 - CA2) / (2 * sqrt(AB2) * sqrt(BC2));
-    if (cosine >= 1) return 0;
-
-    return acos(cosine);
+    // Use atan2(|u x v|, u.v) rather than the cosine rule with acos. The inverse cosine cannot resolve angles smaller
+    // than about 1.5e-8 radians, and returned NaN when rounding pushed its argument below -1.
+    const double sine_term = sqrt(gsl_pow_2(uy * vz - uz * vy) + gsl_pow_2(uz * vx - ux * vz) +
+                                  gsl_pow_2(ux * vy - uy * vx));
+    const double cosine_term = ux * vx + uy * vy + uz * vz;
+    return atan2(sine_term, cosine_term);
 }
 
 //! angDist_RADec - Calculate the angular distance between (RA0, Dec0) and (RA1, Dec1)
@@ -71,8 +83,9 @@ double angDist_RADec(const double ra0, const double dec0, const double ra1, cons
     const double sep2 = gsl_pow_2(p0x - p1x) + gsl_pow_2(p0y - p1y) + gsl_pow_2(p0z - p1z);
     if (sep2 <= 0) return 0;
 
+    // Rounding errors may make the separation of points on opposite sides of the sky slightly greater than two
     const double sep = sqrt(sep2);
-    return 2 * asin(sep / 2);
+    return 2 * safe_asin(sep / 2);
 }
 
 //! position_angle - Return the position angle (radians) of the great circle path from (RA1, Dec1) to (RA2, Dec2), as
@@ -152,13 +165,18 @@ void rotate_xz(double *out, const double *in, const double theta) {
     out[2] = t[0] * sin(theta) + t[2] * cos(theta);
 }
 
-//! make_zenithal - Convert a position on the sky into alt/az coordinates
-//! \param [out] zenith_angle - The zenith angle of the point (radians); equals pi/2 - altitude
-//! \param [out] azimuth - The azimuth of the point (radians)
+//! make_zenithal - Convert an (RA, Dec) pair into polar coordinates (angular distance, position angle) centred on a
+//! reference point (RA0, Dec0). This is the first step of any zenithal (azimuthal) map projection, such as the
+//! gnomonic projection, which places the reference point at the centre of the map. The reference point is
+//! typically the centre of a field of view; it is only the observer's zenith if (RA0, Dec0) is set to it.
+//! All input coordinates may be J2000.0 or epoch coordinates, but must all be in the same frame. If (RA0, Dec0)
+//! is the observer's zenith, which is defined in epoch coordinates, then (RA, Dec) must also be epoch coordinates.
+//! \param [out] zenith_angle - The angular distance of (RA, Dec) from the reference point (radians)
+//! \param [out] azimuth - The azimuth of (RA, Dec) around the reference point (radians)
 //! \param [in] ra - The right ascension of the point to convert (radians)
 //! \param [in] dec - The declination of the point to convert (radians)
-//! \param [in] ra0 - The right ascension of the zenith (radians)
-//! \param [in] dec0 - The declination of the zenith (radians)
+//! \param [in] ra0 - The right ascension of the reference point at the centre of the projection (radians)
+//! \param [in] dec0 - The declination of the reference point at the centre of the projection (radians)
 
 void make_zenithal(double *zenith_angle, double *azimuth, const double ra, const double dec, const double ra0,
                    const double dec0) {
@@ -169,11 +187,14 @@ void make_zenithal(double *zenith_angle, double *azimuth, const double ra, const
     double a[3] = {x, y, z};
     rotate_xy(a, a, -ra0);
     rotate_xz(a, a, (M_PI / 2) - dec0);
-    if (a[2] > 0.999999999) a[2] = 1.0;
-    if (a[2] < -0.999999999) a[2] = -1.0;
-    altitude = asin(a[2]);
-    if (fabs(cos(altitude)) < 1e-7) *azimuth = 0.0; // Ignore azimuth at pole!
-    else *azimuth = atan2(a[1] / cos(altitude), a[0] / cos(altitude));
+
+    // Work out the angle from the reference point with atan2, which is accurate at all angles. (Using asin of a[2]
+    // loses precision close to the reference point, where a[2] is close to one; points within about 9 arcseconds of it
+    // all came out at the reference point itself, which matters on charts only a few arcminutes wide.)
+    const double distance_from_axis = hypot(a[0], a[1]);
+    altitude = atan2(a[2], distance_from_axis);
+    if (distance_from_axis < 1e-15) *azimuth = 0.0; // Ignore azimuth at pole!
+    else *azimuth = atan2(a[1], a[0]);
     *zenith_angle = (M_PI / 2) - altitude;
 }
 

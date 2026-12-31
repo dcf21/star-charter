@@ -1,7 +1,7 @@
 // magnitudeEstimate.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #define MAGNITUDEESTIMATE_C 1
@@ -28,6 +28,7 @@
 #include <gsl/gsl_const_mksa.h>
 
 #include "coreUtils/errorReport.h"
+#include "mathsTools/deltaT.h"
 #include "mathsTools/julianDate.h"
 #include "mathsTools/precession.h"
 #include "mathsTools/sphericalTrig.h"
@@ -44,6 +45,11 @@ double *albedo_array = NULL;
 
 // Array of the radii of objects, in metres
 double *phy_size_array = NULL;
+
+// Calculator used to convert TT into UT, when calculating sidereal times for topocentric correction. This is only
+// initialised if topocentric correction is requested.
+static DeltaTCalculator topocentric_dt_calc;
+static int topocentric_dt_calc_initialised = 0;
 
 //! magnitudeEstimate_init - Initialise tables of data we use to estimate the magnitudes of objects
 
@@ -99,7 +105,7 @@ void magnitudeEstimate_init() {
     albedo_array[8] = (0.49 + 0.66) / 2.;
 
     // Moon
-    phy_size_array[9] = 1.7371e6;
+    phy_size_array[9] = 1.7374e6;
     albedo_array[9] = 0.113;
 
     // Sun
@@ -112,20 +118,76 @@ void magnitudeEstimate_init() {
 void magnitudeEstimate_shutdown() {
     if (albedo_array != NULL) free(albedo_array);
     if (phy_size_array != NULL) free(phy_size_array);
+    if (topocentric_dt_calc_initialised) delta_t_free(&topocentric_dt_calc);
+    albedo_array = NULL;
+    phy_size_array = NULL;
+    topocentric_dt_calc_initialised = 0;
 }
 
-//! magnitudeEstimate
+//! topocentric_sidereal_time - Calculate the Greenwich sidereal time used to apply topocentric correction. Sidereal
+//! time measures the rotation of the Earth, and so it must be calculated from UT, not TT.
+//! \param [in] jd_tt - Julian date (TT)
+//! \return - Greenwich sidereal time (degrees)
+
+static double topocentric_sidereal_time(const double jd_tt) {
+#pragma omp critical (MagnitudeEstimate_delta_t_init)
+    {
+        // Make sure that the table of values of Delta T has been loaded
+        if (!topocentric_dt_calc_initialised) {
+            if (!delta_t_init(&topocentric_dt_calc)) {
+                ephem_fatal(__FILE__, __LINE__, "Failed to initialise <DeltaTCalculator>.");
+                exit(1);
+            }
+            topocentric_dt_calc_initialised = 1;
+        }
+    }
+
+    return sidereal_time_jd(&topocentric_dt_calc, jd_tt) * 180 / M_PI;
+}
+
+//! correct_for_aberration - Correct the position of an object for the aberration of light which results from the Earth's
+//! motion. This rotates the vector from the Earth to the object by up to ~20 arcseconds, without changing its length.
+//! See equation (7.118) of the Explanatory Supplement.
+//! \param [in] pos_true - The position of the object, already corrected for light travel time (AU)
+//! \param [in] pos_earth - The position of the Earth (AU)
+//! \param [in] earth_velocity - The Earth's velocity, as a fraction of the speed of light
+//! \param [out] pos_apparent - The apparent position of the object (AU)
+
+void correct_for_aberration(const double *pos_true, const double *pos_earth, const double *earth_velocity,
+                            double *pos_apparent) {
+    const double *V = earth_velocity;
+    const double u1[3] = {
+            pos_true[0] - pos_earth[0],
+            pos_true[1] - pos_earth[1],
+            pos_true[2] - pos_earth[2]
+    };
+    const double u1_mag = gsl_hypot3(u1[0], u1[1], u1[2]);
+    const double u[3] = {u1[0] / u1_mag, u1[1] / u1_mag, u1[2] / u1_mag};
+    const double V_mag = gsl_hypot3(V[0], V[1], V[2]);
+    const double beta = sqrt(1 - gsl_pow_2(V_mag));
+    const double f1 = u[0] * V[0] + u[1] * V[1] + u[2] * V[2];
+    const double f2 = 1 + f1 / (1 + beta);
+
+    for (int i = 0; i < 3; i++) {
+        pos_apparent[i] = pos_earth[i] + (beta * u1[i] + f2 * u1_mag * V[i]) / (1 + f1);
+    }
+}
+
+//! magnitudeEstimate - Estimate the brightness of an object, and calculate other quantities such as its RA and Dec.
+//!
+//! The object's distance from the Sun, and its phase, are calculated from the true positions of the object and the Sun.
+//! The object's position in the sky, and its angular distance from the Sun, are calculated from apparent positions,
+//! which are corrected for aberration.
+//!
 //! \param [in] body_id - Id number of body to have ephemeris computed. 0=Mercury. 2=Earth/Moon barycentre. 9=Pluto.
 //! 10=Sun. 19=Geocentre. 1e7+n=Asteroid n. 2e7+n=Comet n.
-//! \param [in] xo - x,y,z position of body, in ICRF v2, in AU, relative to solar system barycentre.
-//! \param [in] yo - negative x points to vernal equinox.
-//! \param [in] zo - z points to celestial north pole (of J2000.0).
-//! \param [in] xe - x,y,z position of Earth, in ICRF v2, in AU, relative to solar system barycentre.
-//! \param [in] ye
-//! \param [in] ze
-//! \param [in] xs - x,y,z position of Sun, in ICRF v2, in AU, relative to solar system barycentre.
-//! \param [in] ys
-//! \param [in] zs
+//! \param [in] pos_object - x,y,z position of body, in ICRF v2, in AU, relative to solar system barycentre. Corrected
+//! for light travel time, but not aberration. Negative x points to vernal equinox. z points to celestial north pole
+//! (of J2000.0).
+//! \param [in] pos_object_apparent - x,y,z position of body, also corrected for aberration.
+//! \param [in] pos_earth - x,y,z position of Earth, in ICRF v2, in AU, relative to solar system barycentre.
+//! \param [in] pos_sun - x,y,z position of Sun, corrected for light travel time, but not aberration.
+//! \param [in] pos_sun_apparent - x,y,z position of Sun, also corrected for aberration.
 //! \param [out] ra - Right ascension of the object (requested epoch; radians; geocentric or topocentric)
 //! \param [out] dec - Declination of the object (requested epoch; radians; geocentric or topocentric)
 //! \param [out] mag - Estimated V-band magnitude of the object
@@ -141,15 +203,14 @@ void magnitudeEstimate_shutdown() {
 //! \param [out] eclipticLatitude - The ecliptic latitude of the object (radians)
 //! \param [out] eclipticDistance - The separation of the object from the Sun, in ecliptic longitude (radians)
 //! \param [in] ra_dec_epoch - The epoch of the RA/Dec coordinates to output. Supply 2451545.0 for J2000.0.
-//! \param [in] julian_date - The epoch of this data point, used to calculate the required topocentric correction.
+//! \param [in] julian_date - The epoch of this data point, used to calculate the required topocentric correction (TT).
 //! \param [in] do_topocentric_correction - Boolean indicating whether to apply topocentric correction to (ra, dec)
 //! \param [in] topocentric_latitude - Latitude (deg) of observer on Earth, if topocentric correction is applied.
 //! \param [in] topocentric_longitude - Longitude (deg) of observer on Earth, if topocentric correction is applied.
 
 void magnitudeEstimate(const int body_id,
-                       const double xo, const double yo, const double zo,
-                       const double xe, const double ye, const double ze,
-                       const double xs, const double ys, const double zs,
+                       const double *pos_object, const double *pos_object_apparent,
+                       const double *pos_earth, const double *pos_sun, const double *pos_sun_apparent,
                        double *ra, double *dec, double *mag, double *phase, double *angSize,
                        double *phySize, double *albedoOut, double *sunDist, double *earthDist, double *sunAngDist,
                        double *theta_eso, double *eclipticLongitude, double *eclipticLatitude,
@@ -157,15 +218,29 @@ void magnitudeEstimate(const int body_id,
                        const int do_topocentric_correction,
                        const double topocentric_latitude, const double topocentric_longitude) {
 
+    // True position of the object
+    const double xo = pos_object[0], yo = pos_object[1], zo = pos_object[2];
+
+    // Apparent position of the object
+    const double xo_app = pos_object_apparent[0], yo_app = pos_object_apparent[1], zo_app = pos_object_apparent[2];
+
+    // Position of the Earth
+    const double xe = pos_earth[0], ye = pos_earth[1], ze = pos_earth[2];
+
+    // True position of the Sun
+    const double xs = pos_sun[0], ys = pos_sun[1], zs = pos_sun[2];
+
+    // Apparent position of the Sun
+    const double xs_app = pos_sun_apparent[0], ys_app = pos_sun_apparent[1], zs_app = pos_sun_apparent[2];
+
     // If requested, then apply topocentric correction to (xe, ye, ze), moving our frame of reference from the centre
     // of the Earth to a point on the surface
     double topocentric_offset[3] = {0, 0, 0};
     if (do_topocentric_correction) {
-        const double utc = unix_from_jd(julian_date);
-        const double st = sidereal_time(utc) * 180 / 12; // degrees
-        const double pos_earth[3] = {0, 0, 0};
+        const double st = topocentric_sidereal_time(julian_date); // degrees
+        const double origin[3] = {0, 0, 0};
         earthTopocentricPositionICRF(topocentric_offset, topocentric_latitude, topocentric_longitude,
-                                     1, pos_earth, julian_date, st);
+                                     1, origin, julian_date, st);
     }
 
     const double xe_topocentric = xe + topocentric_offset[0];
@@ -233,7 +308,7 @@ void magnitudeEstimate(const int body_id,
             const double earthDot = (xo - xe) * satpole[0] + (yo - ye) * satpole[1] + (zo - ze) * satpole[2];
             const double B = fabs(M_PI / 2 - acos(earthDot / dist));
             const double delta_u = theta_deg;
-            *mag += 0.0044 * fabs(delta_u) - 2.60 * sin(B) + 1.25 * gsl_pow_2(sin(B)); // Meeus pp 285
+            *mag += 0.044 * fabs(delta_u) - 2.60 * sin(B) + 1.25 * gsl_pow_2(sin(B)); // Meeus pp 285
         } else {
             // For all other objects, we use the absolute magnitude of Sun (4.83) plus distance modulus
             *mag = 4.83 + 5 * log10(Dso * Deo / Ro / sqrt(albedo) / sqrt(*phase) / 2062650.);
@@ -265,7 +340,7 @@ void magnitudeEstimate(const int body_id,
         }
 
         // Use the set of orbital elements with the greatest weight.
-        const orbitalElements *best_elements = (weight_0 > 0) ? (&orbital_elements_0) : (&orbital_elements_1);
+        const orbitalElements *best_elements = (weight_0 >= weight_1) ? (&orbital_elements_0) : (&orbital_elements_1);
 
         if (!fail) {
             // Absolute magnitude of asteroid is expressed at 1 AU
@@ -298,9 +373,9 @@ void magnitudeEstimate(const int body_id,
     *earthDist = Deo;
 
     // Angle <Object - Earth - Sun>
-    *sunAngDist = angDist_ABC(xo, yo, zo,
+    *sunAngDist = angDist_ABC(xo_app, yo_app, zo_app,
                               xe_topocentric, ye_topocentric, ze_topocentric,
-                              xs, ys, zs);
+                              xs_app, ys_app, zs_app);
 
     // Angle <Earth - Sun - Object>
     *theta_eso = angDist_ABC(xe_topocentric, ye_topocentric, ze_topocentric,
@@ -310,6 +385,8 @@ void magnitudeEstimate(const int body_id,
     // The Sun is a special case...
     if (body_id == 10) {
         *phase = 1;
+        *sunAngDist = 0;
+        *theta_eso = 0;
         *mag = 4.83 + 5 * log10(Deo / 2062650.);
     }
 
@@ -323,9 +400,9 @@ void magnitudeEstimate(const int body_id,
     // Compute RA and Dec from J2000.0 coordinates
     {
         // Position of object relative to the geocentre, in J2000.0 coordinates
-        const double x2 = xo - xe_topocentric;
-        const double y2 = yo - ye_topocentric;
-        const double z2 = zo - ze_topocentric;
+        const double x2 = xo_app - xe_topocentric;
+        const double y2 = yo_app - ye_topocentric;
+        const double z2 = zo_app - ze_topocentric;
         *ra = atan2(y2, x2);
         *dec = asin(z2 / sqrt(gsl_pow_2(x2) + gsl_pow_2(y2) + gsl_pow_2(z2)));
         // Clamp RA within range 0 to 2pi radians
@@ -335,14 +412,14 @@ void magnitudeEstimate(const int body_id,
     // Compute ecliptic distance from J2000.0 coordinates
     {
         // Position of object relative to the geocentre
-        const double xo2 = xo - xe_topocentric;
-        const double yo2 = yo - ye_topocentric;
-        const double zo2 = zo - ze_topocentric;
+        const double xo2 = xo_app - xe_topocentric;
+        const double yo2 = yo_app - ye_topocentric;
+        const double zo2 = zo_app - ze_topocentric;
 
         // Position of Sun relative to the geocentre
-        const double xs2 = xs - xe_topocentric;
-        const double ys2 = ys - ye_topocentric;
-        const double zs2 = zs - ze_topocentric;
+        const double xs2 = xs_app - xe_topocentric;
+        const double ys2 = ys_app - ye_topocentric;
+        const double zs2 = zs_app - ze_topocentric;
 
         const double epsilon = (23. + 26. / 60. + 21.448 / 3600.) / 180. * M_PI; // Meeus (22.2)
         // negative x-axis points to the vernal equinox;

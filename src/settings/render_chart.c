@@ -1,7 +1,7 @@
 // render_chart.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdio.h>
@@ -125,7 +125,11 @@ void render_chart(chart_config *s) {
     plot_background_image(s);
 
     // Initialise module for tracing lines on the star chart
-    ld_init(&ld, s, page.x_labels, page.x2_labels, page.y_labels, page.y2_labels);
+    ld_init(&ld, s, &page.x_labels, &page.x2_labels, &page.y_labels, &page.y2_labels);
+
+    // Draw the great circles (the equator, the galactic plane and the ecliptic), adding them to the label collision
+    // map so labels avoid them
+    ld_label_exclusion(&ld, &page, 0.3);
 
     // Draw the line of the equator
     if (s->plot_equator) plot_equator(s, &ld, &page);
@@ -135,6 +139,7 @@ void render_chart(chart_config *s) {
 
     // Draw the line of the ecliptic
     if (s->plot_ecliptic) plot_ecliptic(s, &ld, &page);
+    ld_label_exclusion(&ld, NULL, 0);
 
     // Draw a grid of lines of constant RA and Dec
     if (s->show_grid_lines) plot_grid_lines(s, &ld);
@@ -152,16 +157,17 @@ void render_chart(chart_config *s) {
 
     // Draw constellation boundaries, adding them to the label collision map so labels avoid them
     if (s->constellation_boundaries) {
-        ld_label_exclusion(&ld, &page);
+        // Labels may cross boundaries more readily than other lines, since boundaries are drawn faintly
+        ld_label_exclusion(&ld, &page, 0.1);
         plot_constellation_boundaries(s, &ld);
-        ld_label_exclusion(&ld, NULL);
+        ld_label_exclusion(&ld, NULL, 0);
     }
 
     // Draw stick figures to represent the constellations, adding them to the label collision map so labels avoid them
     if (s->constellation_sticks) {
-        ld_label_exclusion(&ld, &page);
+        ld_label_exclusion(&ld, &page, 0.3);
         plot_constellation_sticks(s, &ld);
-        ld_label_exclusion(&ld, NULL);
+        ld_label_exclusion(&ld, NULL, 0);
     }
 
     // If we're labelling meteor shower radiants, do so now
@@ -178,13 +184,13 @@ void render_chart(chart_config *s) {
 
     // If we're plotting ephemerides for solar system objects, draw these now, adding their tracks to the label
     // collision map so labels avoid them
-    ld_label_exclusion(&ld, &page);
+    ld_label_exclusion(&ld, &page, 0.3);
     for (int render_index = 0; render_index < s->ephemeris_final_count; render_index++) {
         const int i = s->ephemeris_data_sorted[render_index].index;
         if (s->output_multiple_pages) move_to_next_page(s);
         plot_ephemeris(s, &ld, &page, i);
     }
-    ld_label_exclusion(&ld, NULL);
+    ld_label_exclusion(&ld, NULL, 0);
 
     // If we're showing the positions of solar system objects, draw these now
     if (s->show_solar_system && (!s->show_sun_in_front_of_ground) && (!s->show_planets_in_front_of_ground)) {
@@ -233,8 +239,9 @@ void render_chart(chart_config *s) {
 
     // Vertical position of top of legends at the bottom of the star chart
     const double legend_y_pos_baseline =
-            s->canvas_offset_y + s->width * s->aspect + 0.7 + (s->show_grid_lines ? 0.5 : 0);
-    double legend_y_pos_left = legend_y_pos_baseline + 0.8 + s->copyright_gap;
+            s->canvas_offset_y + s->width * s->aspect + 0.7 + s->canvas_tick_gap;
+    double legend_y_pos_left = legend_y_pos_baseline + 0.8 + s->copyright_gap +
+                               (chart_copyright_line_count(s) - 1) * chart_copyright_line_spacing(s);
     double legend_y_pos_right = legend_y_pos_baseline - 0.2;
 
     // If we're to show a key below the chart indicating the magnitudes of stars, draw this now

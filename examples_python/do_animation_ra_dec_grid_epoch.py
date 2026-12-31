@@ -15,7 +15,7 @@ from do_animation_ra_dec_grid_j2000 import AnimationBuilderJ2000
 
 
 class AnimationBuilderEpoch(AnimationBuilderJ2000):
-    def __init__(self):
+    def __init__(self) -> None:
         """
         Configure animation settings.
         """

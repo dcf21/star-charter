@@ -1,7 +1,7 @@
 // magnitudeEstimate.h
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #ifndef MAGNITUDEESTIMATE_H
@@ -31,8 +31,12 @@ void magnitudeEstimate_init();
 
 void magnitudeEstimate_shutdown();
 
-void magnitudeEstimate(int body_id, double xo, double yo, double zo, double xe, double ye, double ze, double xs,
-                       double ys, double zs, double *ra, double *dec, double *mag, double *phase, double *angSize,
+void correct_for_aberration(const double *pos_true, const double *pos_earth, const double *earth_velocity,
+                            double *pos_apparent);
+
+void magnitudeEstimate(int body_id, const double *pos_object, const double *pos_object_apparent,
+                       const double *pos_earth, const double *pos_sun, const double *pos_sun_apparent,
+                       double *ra, double *dec, double *mag, double *phase, double *angSize,
                        double *phySize, double *albedoOut, double *sunDist, double *earthDist, double *sunAngDist,
                        double *theta_eso, double *eclipticLongitude, double *eclipticLatitude,
                        double *eclipticDistance, double ra_dec_epoch, double julian_date,

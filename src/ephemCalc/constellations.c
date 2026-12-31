@@ -1,7 +1,7 @@
 // constellations.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 // Code used to store information about the constellations, and specifically to work out which constellation any
@@ -35,9 +35,6 @@
 #include "coreUtils/errorReport.h"
 #include "coreUtils/strConstants.h"
 
-#include "listTools/ltMemory.h"
-#include "listTools/ltDict.h"
-
 #include "mathsTools/sphericalTrig.h"
 
 #include "alias.h"
@@ -50,10 +47,11 @@ typedef struct {
 } constel_point;
 
 //! constel_desc - A structure containing the number of a constellation, and a set of points defining its outline in
-//! J2000 celestial coordinates.
+//! J2000 celestial coordinates. <centre> is the approximate centre of the constellation.
 
 typedef struct {
     constel_point point[1024];
+    constel_point centre;
     int ShortNameSet, LongNameSet, Npoints;
     char ShortName[6], LongName[64];
 } constel_desc;
@@ -238,24 +236,38 @@ void constellations_init() {
         }
 
     fclose(file);
+
+    // Work out the approximate centre of each constellation, from the average of the vectors to its boundary points
+    for (int i = 0; i < Nconstel; i++) {
+        double x = 0, y = 0, z = 0;
+        for (int j = 0; j < constel_data[i].Npoints; j++) {
+            const constel_point *p = &constel_data[i].point[j];
+            x += cos(p->RA) * cos(p->Dec);
+            y += sin(p->RA) * cos(p->Dec);
+            z += sin(p->Dec);
+        }
+        constel_data[i].centre.RA = atan2(y, x);
+        constel_data[i].centre.Dec = atan2(z, sqrt(x * x + y * y));
+    }
 }
 
-//! constellations_fetch - Determine which constellation a point lies within
+//! constellations_search - Search for a constellation whose boundary encloses a point
 //! \param [in] ra - The right ascension of the point whose constellation we are determining (radians)
 //! \param [in] dec - The declination of the point whose constellation we are determining (radians)
-//! \return The full name of the constellation, in a static character buffer
+//! \return The index of the constellation within <constel_data>, or -1 if no constellation encloses the point
 
-char *constellations_fetch(const double ra, const double dec) {
+static int constellations_search(const double ra, const double dec) {
     int i, outcome[Nconstel];
 
 #pragma omp parallel for shared(outcome) private(i)
     for (i = 0; i < Nconstel; i++) {
         int j;
         double winding = 0.0;
-        const double ang_sep = angDist_RADec(ra, dec, constel_data[i].point[0].RA, constel_data[i].point[0].Dec);
+        const double ang_sep = angDist_RADec(ra, dec, constel_data[i].centre.RA, constel_data[i].centre.Dec);
 
         // Winding number calculation triggers for constellation containing point opposite to (RA,DEC) as well as
-        // for desired point; filter for this now.
+        // for desired point; filter for this now. We measure the distance from the centre of the constellation, since
+        // the largest constellation, Hydra, contains points more than 90 degrees from the ends of its boundary.
         if (ang_sep > M_PI / 2) {
             outcome[i] = 0;
             continue;
@@ -276,11 +288,36 @@ char *constellations_fetch(const double ra, const double dec) {
 
     // Work out which constellation produced a positive outcome
     for (i = 0; i < Nconstel; i++) {
-        if (outcome[i]) return constel_data[i].LongName;
+        if (outcome[i]) return i;
     }
 
     // No constellation produced a positive outcome
-    return "Unknown";
+    return -1;
+}
+
+//! constellations_fetch - Determine which constellation a point lies within
+//! \param [in] ra - The right ascension of the point whose constellation we are determining (radians)
+//! \param [in] dec - The declination of the point whose constellation we are determining (radians)
+//! \return The full name of the constellation, in a static character buffer
+
+char *constellations_fetch(const double ra, const double dec) {
+    int index = constellations_search(ra, dec);
+
+    // Neighbouring constellations are described by slightly different sets of points, leaving gaps a few arcseconds
+    // wide between some of them. If the point falls within one of these, search for a constellation slightly to the
+    // north or south, or to the east or west.
+    if (gsl_finite(ra) && gsl_finite(dec)) {
+        for (int i = 0; (index < 0) && (i < 4); i++) {
+            const double offset = 0.02 * M_PI / 180 * ((i % 2) ? -1 : 1);
+            index = (i < 2) ? constellations_search(ra, dec + offset)
+                            : constellations_search(ra + offset / gsl_max(cos(dec), 1e-3), dec);
+        }
+    }
+
+    // No constellation produced a positive outcome
+    if (index < 0) return "Unknown";
+
+    return constel_data[index].LongName;
 }
 
 //! constellations_close - Free up any memory used by the constellations module.

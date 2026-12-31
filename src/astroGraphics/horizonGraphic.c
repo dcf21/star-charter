@@ -1,7 +1,7 @@
 // horizonGraphic.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdlib.h>
@@ -188,6 +188,9 @@ void plot_horizon_graphic(chart_config *s, const cairo_page *page) {
                         ((uint32_t) (255 * colour_blended.alpha) << (unsigned) 24); // alpha
             }
         }
+
+        // Free the horizon graphic we read from disk
+        image_dealloc(&input_image);
     }
 
     // Create cairo surface containing image
@@ -214,6 +217,7 @@ void plot_horizon_graphic(chart_config *s, const cairo_page *page) {
 
     // Destroy surface we created
     cairo_surface_finish(surface);
+    cairo_surface_destroy(surface);
     free(pixel_data);
 
     // Re-enable horizon clipping

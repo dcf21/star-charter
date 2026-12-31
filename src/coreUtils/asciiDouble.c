@@ -1,7 +1,7 @@
 // asciiDouble.c
 // 
 // -------------------------------------------------
-// Copyright 2015-2026 Dominic Ford
+// Copyright 2015-2027 Dominic Ford
 //
 // This file is part of StarCharter.
 //
@@ -16,7 +16,7 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with StarCharter.  If not, see <http://www.gnu.org/licenses/>.
+// along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
 // -------------------------------------------------
 
 #include <stdio.h>
@@ -211,7 +211,10 @@ void file_readline(FILE *file, char *output, const int max_length) {
     int i = 0;
 
     while (((int) c != '\n') && (!feof(file)) && (!ferror(file)))
-        if ((fscanf(file, "%c", &c) >= 0) && ((((int) c) > 31) || (((int) c) < 0)) && (i < max_length - 2)) {
+        if ((fscanf(file, "%c", &c) >= 0) && (c != '\n') && (c != '\r') && (i < max_length - 2)) {
+            // Replace any other control characters (e.g. tabs or NUL bytes) with spaces, rather than dropping them,
+            // so that fixed-width columns later in the line keep their positions
+            if ((((int) c) >= 0) && (((int) c) < 32)) c = ' ';
             i++;
             *(output_scan++) = c;
         }
