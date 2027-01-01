@@ -24,6 +24,15 @@
 cd "$(dirname "$0")" || exit 1
 cwd=`pwd`
 
+# The options for refreshing data files only apply to <dataFetch.py>. Pass all other options to <runExamples.py> too.
+demo_options=()
+for option in "$@"; do
+    case "${option}" in
+        --refresh | --no-refresh | --never-refresh) ;;
+        *) demo_options+=("${option}") ;;
+    esac
+done
+
 # Download all of the data we need from the internet
 echo "[`date`] Downloading required data files"
 cd ${cwd} || exit 1
@@ -114,7 +123,7 @@ cd ${cwd} || exit 1
 # to binary for rapid access on subsequent queries
 echo "[`date`] Generating test charts"
 cd ${cwd} || exit 1
-./runExamples.py "$@" || exit 1
+./runExamples.py "${demo_options[@]}" || exit 1
 
 # Finished
 cd ${cwd} || exit 1
