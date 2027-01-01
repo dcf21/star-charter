@@ -34,6 +34,11 @@ You can find a selection of varied examples of the output of `StarCharter`
 This code is distributed under the Gnu General Public License Version 3. It is
 © Dominic Ford 2015 - 2027.
 
+The constellation stick figures in the directory `data/constellations` are
+distributed under a [Creative Commons Attribution 4.0 International
+license](https://creativecommons.org/licenses/by/4.0/) instead. See the
+[README file](data/constellations/README.md) in that directory for details.
+
 ### Supported operating systems
 
 `StarCharter` is written in C and runs in Linux, macOS, and most other

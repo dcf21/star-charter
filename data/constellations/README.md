@@ -42,9 +42,8 @@ which closely resembled those used in many planetariums.
 The source data files are as follows:
 
 * The file [constellation_lines_iau.dat](constellation_lines_iau.dat) lists the
-modern IAU stick figures, created by Alan MacRobert et al. They are released
-under a [Creative Commons Attribution 4.0 International
-license](https://creativecommons.org/licenses/by/4.0/).
+modern IAU stick figures, created by Alan MacRobert et al., transcribed by the
+author (Dominic Ford).
 
 * The file [constellation_lines_rey.dat](constellation_lines_rey.dat) lists the
 historically authentic stick figures, as they appear in Rey's book, transcribed
@@ -56,8 +55,7 @@ are quite elaborate and include connections to very faint stars (mag 5-6).
 simplified stick figures, invented by the author (Dominic Ford). They are
 similar to those used in many planetarium programs, and are restricted to
 include only stars of fourth magnitude or brighter, except in the faintest
-constellations.  They are released under a [GNU General Public License
-V3](https://www.gnu.org/licenses/gpl-3.0.en.html).
+constellations.
 
 ### Data format
 
@@ -93,5 +91,28 @@ generates these alternative data files from the original.
 
 ### License
 
-This data is distributed under the Gnu General Public License Version 3. It is ©
-Dominic Ford 2015 - 2027.
+Everything in this repository is released under a [Creative Commons Attribution
+4.0 International license](https://creativecommons.org/licenses/by/4.0/) (CC BY
+4.0), except for the constellation boundaries described below. You are free to
+share and adapt this data for any purpose, so long as you give appropriate
+credit, link to the license, and indicate if you made any changes. The full text
+of the license is in the file [COPYING](COPYING).
+
+Please credit the files as follows:
+
+* `constellation_lines_iau.dat` - designs by the IAU and Sky & Telescope
+magazine (Alan MacRobert); transcribed by Dominic Ford.
+
+* `constellation_lines_rey.dat` - transcribed by Dominic Ford, from the figures
+in H.A. Rey's book *The Stars: A New Way To See Them*.
+
+* `constellation_lines_simplified.dat`, and everything else - Dominic Ford.
+
+The constellation boundaries in the directory `downloads` are not the author's
+work. They are catalogue [VI/49](https://cdsarc.u-strasbg.fr/viz-bin/Cat?VI/49)
+from the CDS, by A.C. Davenhall and S.K. Leggett (1989).
+
+Before January 2027, some of these files were distributed under the GNU General
+Public License Version 3.
+
+© Dominic Ford 2015 - 2027.

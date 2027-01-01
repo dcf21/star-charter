@@ -5,20 +5,16 @@
 # -------------------------------------------------
 # Copyright 2015-2027 Dominic Ford
 #
-# This file is part of StarCharter.
+# This file is part of the constellation stick figures which accompany
+# StarCharter <https://github.com/dcf21/constellation-stick-figures>.
 #
-# StarCharter is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, either version 3 of the License, or
-# (at your option) any later version.
+# It is licensed under the Creative Commons Attribution 4.0 International
+# License (CC BY 4.0). You are free to share and adapt it for any purpose, even
+# commercially, so long as you give appropriate credit, provide a link to the
+# license, and indicate if changes were made.
 #
-# StarCharter is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with StarCharter.  If not, see <https://www.gnu.org/licenses/>.
+# You should have received a copy of the license along with this file, in the
+# file <COPYING>.  If not, see <https://creativecommons.org/licenses/by/4.0/>.
 # -------------------------------------------------
 
 """

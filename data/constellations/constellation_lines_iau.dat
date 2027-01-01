@@ -6,17 +6,19 @@
 # This file defines stick figures which can be used to depict the 88
 # astronomical constellations.
 #
-# This data is free software: you can redistribute it and/or modify it under
-# the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
-# version.
+# These stick figures were designed by Alan MacRobert of Sky & Telescope
+# magazine, in collaboration with the International Astronomical Union (IAU),
+# who release them under the same license. Please credit "IAU and Sky &
+# Telescope" for the designs. They were transcribed into Hipparcos catalogue
+# numbers by Dominic Ford.
 #
-# This data is distributed in the hope that it will be useful, but WITHOUT ANY
-# WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-# A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+# This data is licensed under the Creative Commons Attribution 4.0 International
+# License (CC BY 4.0). You are free to share and adapt it for any purpose, even
+# commercially, so long as you give appropriate credit, provide a link to the
+# license, and indicate if changes were made.
 #
-# You should have received a copy of the GNU General Public License along with
-# Pi Gazing.  If not, see <https://www.gnu.org/licenses/>.
+# You should have received a copy of the license along with this data, in the
+# file <COPYING>.  If not, see <https://creativecommons.org/licenses/by/4.0/>.
 # -------------------------------------------------
 #
 # INSTRUCTIONS
